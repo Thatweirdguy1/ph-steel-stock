@@ -1,0 +1,15 @@
+*.xlsx
+*.sqlite*
+instance/
+.venv/
+__pycache__/
+.env*
+
+# Local operating files and exports
+/HANDOFF.md
+/image.webp
+*.db
+*.db-*
+*.bak
+/backups/
+/outputs/

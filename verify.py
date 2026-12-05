@@ -1,0 +1,194 @@
+from datetime import datetime
+from io import BytesIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from openpyxl import Workbook, load_workbook
+
+from app import ROLES, SCHEMA, app, db, digest, fields, migrate, setup
+from workbook import BILL_FIELDS, LAYOUT, bill_field, parse_workbook
+
+PASSWORDS = {role: f"Disposable fixture {role} 2026" for role in ROLES}
+REGISTER = "/register/PPGL%20STOCK"
+
+
+def login(role, password=None):
+    client = app.test_client()
+    assert client.post("/login",data={"role":role,"password":password or PASSWORDS[role]}).status_code == 302
+    return client
+
+
+def post(client, url, **values):
+    with app.app_context():
+        token = client.get_cookie("ph_session").value
+        session = db().execute("SELECT csrf FROM sessions WHERE id=?",(digest(token),)).fetchone()
+    return client.post(url,data={"csrf":session["csrf"] if session else "expired",**values})
+
+
+def run():
+    with TemporaryDirectory(ignore_cleanup_errors=True) as work:
+        app.config.update(DB=str(Path(work)/"check.sqlite3"),TESTING=True)
+        with app.app_context():
+            db().executescript(SCHEMA)
+            with db():
+                db().execute("INSERT INTO fields(register,name) VALUES (?,?)", ("GL"," Sales Bill No. "))
+                db().execute("INSERT INTO stock(id,register,data) VALUES (99,'GL',?)",
+                             (json.dumps({"1":"legacy date","c1":"000/LEG-2"}),))
+            migrate()
+            snapshot = [tuple(row) for row in db().execute("SELECT * FROM fields ORDER BY id")]
+            migrate()
+            assert snapshot == [tuple(row) for row in db().execute("SELECT * FROM fields ORDER BY id")]
+            for register, layout in LAYOUT.items():
+                names = [name for _,name in fields(register)]
+                expected = ["WEIGHT" if name == "WAIGHT" else name for name in layout[4]]
+                assert names[:len(layout[4])] == expected
+                assert sorted(filter(None,map(bill_field,names))) == sorted(BILL_FIELDS)
+            assert fields("GL")[10] == ("c1"," Sales Bill No. ")
+            assert len(fields("GL")) == len(LAYOUT["GL"][4]) + len(BILL_FIELDS)
+            assert json.loads(db().execute("SELECT data FROM stock WHERE id=99").fetchone()[0])["c1"] == "000/LEG-2"
+            bill = {bill_field(name):key for key,name in fields("PPGL STOCK") if bill_field(name)}
+            setup(PASSWORDS)
+        number, day, price, client_name = (bill[heading] for heading in
+            ("Sale Bill Number","Sale Bill Date","Sale Bill Price","Client Name"))
+        master,view,create,edit = [login(role) for role in ROLES]
+        for path, column in (("/register/E%20PACK%20RETURN", 2), ("/register/SLIT%20COIL", 3)):
+            page = view.get(path+"/export").data
+            assert b"WEIGHT" in page and b"WAIGHT" not in page
+            result = view.get(path+f"/export?download=1&column={column}")
+            assert load_workbook(BytesIO(result.data)).active["A4"].value == "WEIGHT"
+        assert view.get(REGISTER).status_code == 200
+        assert view.get(REGISTER+"/new").status_code == 403
+        assert post(view,REGISTER+"/new",v0="forbidden").status_code == 403
+        assert post(edit,REGISTER+"/new",v1="2026-02-30").status_code == 400
+        assert b"valid date" in post(edit,REGISTER+"/new",**{f"v{day}":"2026-02-30"}).data
+        assert b"decimal number" in post(edit,REGISTER+"/new",**{f"v{price}":"1e99"}).data
+        assert view.get("/admin").status_code == view.get("/import").status_code == 403
+        assert post(create,REGISTER+"/new",v0="00042",v1="2026-02-10",v3="2",v4="=2+3",v10="Graphite Gray",v15="NILL").status_code == 302
+        assert post(create,REGISTER+"/new",v0="00043",v1="2026-12-01",v3="10",v4="=2+4",v10="Graphite",v15="nill").status_code == 302
+        assert post(create,REGISTER+"/new",v0="00044",v1="2026-01-01",v3="1",v14="2026-01-02").status_code == 302
+        assert b"1 matching entry" in view.get(REGISTER+"?q=00042&f3=2&status=sold").data
+        assert b"1 matching entry" in view.get(REGISTER+"?status=unmarked").data
+        assert b"NILL" in view.get(REGISTER+"?status=sold").data
+        assert b"2 matching entries" in view.get(REGISTER+"?f10=+gRaPhItE+&status=sold").data
+        exact = view.get(REGISTER+"?f10=%3DGraphite&f3=%3D10.00&column_order=3:desc").data
+        assert b"1 matching entry" in exact and b'aria-sort="descending"' in exact
+        assert b"1 matching entry" in view.get(REGISTER+"?q=00042+GRAPHITE").data
+        assert b"Search COLOUR column" in view.get(REGISTER+"?f10=no-such-colour").data
+        assert b"0 matching entries" in view.get(REGISTER+"?f10=no-such-colour").data
+        descending = view.get(REGISTER+"/export?download=1&column=0&column_order=3:desc&status=sold").data
+        assert [r[0] for r in list(load_workbook(BytesIO(descending)).active.values)[4:]] == ["00043","00042"]
+        item = REGISTER+"/entry/100"
+        assert post(create,item,v0="refused",version="1").status_code == 403
+        assert post(create,item+"/delete",version="1").status_code == 403
+        assert post(edit,item+"/delete",version="1").status_code == 403
+        assert post(edit,item,v3="3",version="1").status_code == 302
+        assert post(edit,item,v3="9",version="1").status_code == 409
+        assert post(master,"/admin",action="settings",allow="1").status_code == 302
+        assert post(edit,item+"/delete",version="2").status_code == 302
+        assert view.get(item).status_code == 404
+        assert post(edit,item+"/restore",version="3").status_code == 403
+        assert post(master,item+"/restore",version="3").status_code == 302
+        assert view.get(item).status_code == 200
+        for client in (master,view,create,edit):
+            assert client.get(REGISTER+"/export").status_code == 200
+        columns = "".join(f"&column={i}" for i in range(16))
+        for scope,sort,expected in [("filtered","3",["00042","00043"]),("full","1",["00044","00042","00043"])]:
+            response = view.get(REGISTER+f"/export?download=1&scope={scope}&status=sold&sort={sort}"+columns)
+            assert response.status_code == 200
+            sheet = load_workbook(BytesIO(response.data)).active
+            assert list(next(sheet.values))[0] == "PH Steels | PPGL STOCK"
+            assert tuple(cell.value for cell in sheet[4]) == LAYOUT["PPGL STOCK"][4]
+            assert [sheet.cell(i,1).value for i in range(5,sheet.max_row+1)] == expected
+            row = 5 if scope=="filtered" else 6
+            assert sheet.cell(row,1).number_format == "@"
+            assert isinstance(sheet.cell(row,2).value,datetime) and sheet.cell(row,4).value == 3
+            assert sheet.cell(row,5).value == "=2+3" and sheet.cell(row,5).data_type == "s"
+            assert sheet.cell(row,4).fill.fgColor.rgb.endswith("FFF1A8")
+            assert sheet.freeze_panes == "A5" and sheet.auto_filter.ref.startswith("A4:P")
+        assert post(master,"/admin",action="add_field",register="PPGL STOCK",name="Fixture note").status_code == 302
+        with app.app_context():
+            note = dict((name,key) for key,name in fields("PPGL STOCK"))["Fixture note"]
+        assert post(edit,item,version="4",**{f"v{note}":"Retained"}).status_code == 302
+        assert b"1 entries" in post(master,"/admin",action="hide_field",field=note[1:]).data
+        assert post(master,"/admin",action="hide_field",field=note[1:],confirm="yes").status_code == 302
+        assert b"Retained" not in view.get(item).data
+        assert post(master,"/admin",action="restore_field",field=note[1:]).status_code == 302
+        assert b"Retained" in view.get(item).data
+        assert b"Open entry without coil number" in view.get("/register/GL").data
+        assert post(edit,"/register/GL/entry/99",version="1",v1="legacy date",vc1="000/LEG-3").status_code == 302
+        assert post(master,"/admin",action="add_field",register="GL",name="Sale Invoice Number").status_code == 400
+        blank = post(create,REGISTER+"/new")
+        assert blank.status_code == 302 and view.get(blank.location).status_code == 200
+        assert post(edit,blank.location,version="1",**{f"v{client_name}":"Fixture buyer"}).status_code == 302
+        assert post(create,REGISTER+"/new",**{f"v{number}":"000/AB-9",f"v{day}":"2026-02-01",f"v{price}":"0.00",
+                                               f"v{client_name}":"Fixture buyer"}).status_code == 302
+        assert post(create,REGISTER+"/new",**{f"v{number}":"000/AB-10",f"v{day}":"2026-01-01",f"v{price}":"10.25",
+                                               f"v{client_name}":"Fixture buyer"}).status_code == 302
+        assert post(create,REGISTER+"/new",**{f"v{number}":"000/AB-11",f"v{price}":"123456789012345.6789",
+                                               f"v{client_name}":"Fixture buyer"}).status_code == 302
+        assert b"1 matching entry" in view.get(REGISTER+f"?q=000/AB-9&f{client_name}=buyer&f{price}=0.00").data
+        download = view.get(REGISTER+f"/export?download=1&q=Fixture+buyer&sort={price}&direction=desc"
+                            f"&column={number}&column={day}&column={price}")
+        bill_sheet = load_workbook(BytesIO(download.data)).active
+        assert tuple(cell.value for cell in bill_sheet[4]) == BILL_FIELDS[1:4]
+        assert [bill_sheet.cell(i,1).value for i in range(5,9)] == ["000/AB-11","000/AB-10","000/AB-9",None]
+        assert [bill_sheet.cell(i,3).value for i in range(5,9)] == ["123456789012345.6789",10.25,0,None]
+        assert bill_sheet["A7"].number_format == "@" and bill_sheet["C7"].number_format == "0.00"
+        assert bill_sheet["B7"].value == datetime(2026,2,1)
+        ordered = view.get(REGISTER+f"/export?download=1&q=Fixture+buyer&sort={day}&column={number}")
+        assert [r[0] for r in list(load_workbook(BytesIO(ordered.data)).active.values)[4:8]] == ["000/AB-10","000/AB-9",None,"000/AB-11"]
+        assert post(master,"/admin",action="password",role="View",password="Replaced test credential").status_code == 302
+        assert view.get(REGISTER).status_code == 302
+        assert view.post("/login",data={"role":"View","password":PASSWORDS["View"]}).status_code == 401
+        view = login("View","Replaced test credential")
+        assert post(view,"/logout").status_code == 302 and view.get(REGISTER).status_code == 302
+        with app.app_context():
+            assert {r["role"] for r in db().execute("SELECT role FROM audit")} == {"Master","Edit","Create"}
+        original = Path("_COIL STOCK_ PH STEEL IND.xlsx")
+        raw = original.read_bytes()
+        report = parse_workbook(raw)
+        assert len(report["rows"]) == 2136 and sum(sheet.get("sold",0) for sheet in report["sheets"]) == 1728
+        assert sum(sheet.get("held",0) for sheet in report["sheets"]) == 61
+        fixture = Workbook()
+        fixture.remove(fixture.active)
+        for register,(header,_,_,_,names) in LAYOUT.items():
+            sheet = fixture.create_sheet(register)
+            for i,name in enumerate(names,1):
+                sheet.cell(header,i,name)
+        fixture["GL"]["C4"] = "0.45x1000"
+        fixture["GL"]["D4"] = 2.5
+        fixture["GL"]["D5"] = " "
+        fixture["GL"]["D6"] = 1.25
+        spreadsheet = BytesIO()
+        fixture.save(spreadsheet)
+        assert parse_workbook(spreadsheet.getvalue())["rows"] == [
+            ("GL","GL",4,{"2":"0.45x1000","3":2.5}), ("GL","GL",6,{"3":1.25})
+        ]
+        for sheet in report["sheets"]:
+            if "headers" in sheet:
+                assert tuple(sheet["headers"]) == LAYOUT[sheet["name"]][4]
+        assert post(master,"/import",action="preview",workbook=(BytesIO(raw),"original.xlsx")).status_code == 302
+        result = master.get("/import")
+        assert result.status_code == 200 and b"Accepted rows (2136)" in result.data
+        with app.app_context():
+            assert db().execute("SELECT count(*) FROM stock WHERE source_row IS NOT NULL").fetchone()[0] == 0
+        payload = dict(action="confirm",ack="yes",hash=report["hash"])
+        assert post(master,"/import",action="confirm",hash=report["hash"]).status_code == 409
+        assert post(master,"/import",**payload).status_code == 302
+        assert post(master,"/import",action="preview",workbook=(BytesIO(raw),"repeat.xlsx")).status_code == 302
+        assert post(master,"/import",**payload).status_code == 409
+        with app.app_context():
+            assert db().execute("SELECT count(*) FROM stock WHERE source_row IS NOT NULL").fetchone()[0] == 2136
+        rate_client = app.test_client()
+        for _ in range(10):
+            assert rate_client.post("/login",data={"role":"View","password":"bad fixture password"},
+                                    environ_overrides={"REMOTE_ADDR":"192.0.2.3"}).status_code == 401
+        assert rate_client.post("/login",data={"role":"View","password":"Replaced test credential"},
+                                environ_overrides={"REMOTE_ADDR":"192.0.2.3"}).status_code == 429
+        assert original.read_bytes() == raw
+    print("PH Steels verification passed")
+
+
+if __name__ == "__main__":
+    run()

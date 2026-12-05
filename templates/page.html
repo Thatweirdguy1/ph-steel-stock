@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · PH Steels</title>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
+<link rel="icon" type="image/png" href="{{ url_for('static',filename='ph-steels.png') }}">
+<script defer src="{{ url_for('static',filename='loading.js') }}"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ g.session.csrf }}">{% endmacro %}
+{% macro back() %}<a class="subtle" href="{{ url_for('register_view',register=register) }}">← {{ register }}</a>{% endmacro %}
+{% macro register_links() %}{% for reg in registers %}<a href="{{ url_for('register_view',register=reg) }}" {% if register==reg %}aria-current="page"{% endif %}>{{ reg }}</a>{% endfor %}{% endmacro %}
+<header class="top">
+  <a class="brand" href="{{ url_for('home') }}"><span class="mark"><img src="{{ url_for('static',filename='ph-steels.png') }}" alt="" width="36" height="36"></span><span>PH STEELS<small>STOCK REGISTERS</small></span></a>
+  {% if g.role %}
+  <div class="tools">
+    {% if g.role=='Master' %}<a href="{{ url_for('import_view') }}" {% if view=='import' %}aria-current="page"{% endif %}>Import</a><a href="{{ url_for('admin') }}" {% if view in ('admin','audit','field_confirm') %}aria-current="page"{% endif %}>Settings</a>{% endif %}
+    <span class="role">{{ g.role }}</span>
+    <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="dark">Sign out</button></form>
+  </div>
+  {% endif %}
+</header>
+<div class="shell{% if not g.role %} guest{% endif %}{% if view=='login' %} sign-in{% endif %}">
+{% if g.role %}
+<aside>
+  <nav aria-label="Stock registers">
+    <h2>Registers</h2>
+    {{ register_links() }}
+  </nav>
+</aside>
+{% endif %}
+<main id="main">
+{% if g.role %}
+<details class="mobile-registers">
+  <summary>Switch register</summary>
+  <nav aria-label="Stock registers">{{ register_links() }}</nav>
+</details>
+{% endif %}
+{% if view in ('record','export') %}{{ back() }}{% endif %}
+{% if view in ('audit','field_confirm') %}<a class="subtle" href="{{ url_for('admin') }}">← Master settings</a>{% endif %}
+<div class="heading{% if view=='register' %} register-hero{% endif %}">
+{% if view=='register' %}
+<div class="hero-scene" aria-hidden="true"><div class="hero-steel"></div><div class="hero-glint"></div></div>
+<script defer src="{{ url_for('static',filename='hero-motion.js') }}"></script>
+{% endif %}
+<h1>{{ title }}</h1>
+{% if view=='register' %}
+<div class="tools">
+  <a class="button secondary" href="{{ url_for('export_view',register=register,**arguments) }}">Export Excel</a>
+  {% if g.role!='View' %}<a class="button" href="{{ url_for('new',register=register) }}">New entry</a>{% endif %}
+</div>
+{% endif %}
+</div>
+{% if message %}<p class="notice" role="alert">{{ message }}</p>{% endif %}
+{% if view=='login' %}
+<section class="panel login">
+{% if ready %}
+<form method="post" class="stack">
+<label>Access mode <select name="role">{% for role in roles %}<option>{{ role }}</option>{% endfor %}</select></label>
+<label>Shared password <input id="shared-password" type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
+<div id="password-visibility" hidden><label class="check"><input id="show-password" type="checkbox" aria-controls="shared-password"> Show password</label></div>
+<script defer src="{{ url_for('static',filename='password.js') }}"></script>
+<button>Sign in</button>
+</form>
+<p class="muted">Changes are recorded under your access mode. Shared passwords cannot identify an individual employee.</p>
+{% else %}
+<p>Initial setup is pending. Run <code>python app.py setup</code> on the server to configure the four access modes.</p>
+{% endif %}
+</section>
+{% elif view=='register' %}
+{% set active_filters=arguments.items()|selectattr('0','match_field')|selectattr('1')|list %}
+<form class="panel filters" method="get">
+  <div class="filter-row">
+  <label class="grow">Search all fields<input name="q" type="search" value="{{ arguments.get('q','') }}" placeholder="Coil number, batch code, size…"></label>
+  <label>Stock status<select name="status"><option value="">All entries</option><option value="sold" {% if arguments.get('status')=='sold' %}selected{% endif %}>NILL — Sold out</option><option value="unmarked" {% if arguments.get('status')=='unmarked' %}selected{% endif %}>Not marked NILL</option></select></label>
+  <label>Sort by<select name="sort"><option value="">Entry order</option>{% for key,name in columns %}<option value="{{ key }}" {% if arguments.get('sort')==key %}selected{% endif %}>{{ labels[key] }}</option>{% endfor %}</select></label>
+  <label>Direction<select name="direction"><option value="asc">Ascending</option><option value="desc" {% if arguments.get('direction')=='desc' %}selected{% endif %}>Descending</option></select></label>
+  <button>Apply</button>
+  </div>
+  <details class="phone-filters" {% if active_filters %}open{% endif %}>
+    <summary>Field filters{% if active_filters %} ({{ active_filters|length }}){% endif %}</summary>
+    <p class="muted">Search within a field. Start with = for an exact match.</p>
+    <div class="field-grid">{% for key,name in columns %}<label>{{ labels[key] }}<input name="f{{ key }}" value="{{ arguments.get('f'~key,'') }}" type="search"></label>{% endfor %}</div>
+    <button class="secondary">Apply filters</button>
+  </details>
+</form>
+<section class="register-glass" aria-label="Register results">
+<div class="results">
+  <strong>{{ "{:,}".format(count) }} {{ 'matching entry' if count==1 else 'matching entries' }}</strong>
+  {% if arguments.get('sort') in labels %}<span class="sort-state">{{ labels[arguments.sort] }} {{ '↓' if arguments.get('direction')=='desc' else '↑' }}</span>{% endif %}
+  <a href="{{ url_for('register_view',register=register) }}">Clear filters and sort</a>
+  {% if active %}
+  <ul class="active-filters" aria-label="Active filters">
+    {% for key,label,value,remaining in active %}<li><a aria-label="Remove {{ label }} filter" href="{{ url_for('register_view',register=register,**remaining) }}">{{ label }} · {{ value }} <span aria-hidden="true">×</span></a></li>{% endfor %}
+  </ul>
+  {% endif %}
+</div>
+<form id="column-controls" class="column-controls" method="get">
+  {% for name in ('q','status','sort','direction') if arguments.get(name) %}<input type="hidden" name="{{ name }}" value="{{ arguments[name] }}">{% endfor %}
+  <p id="column-hint">Search any column. Start with = for an exact match.</p>
+  <button class="secondary" type="submit">Apply column filters</button>
+</form>
+{% set coil_key='1' if register=='CR COIL' else '0' %}
+<div class="table-wrap register-table" tabindex="0" role="region" aria-label="{{ register }} entries">
+<table><thead><tr>{% for key,name in columns %}
+{% set sorted = arguments.get('sort')==key %}
+{% set descending = sorted and arguments.get('direction')=='desc' %}
+<th scope="col" {% if sorted %}aria-sort="{{ 'descending' if descending else 'ascending' }}"{% endif %}>
+  <input class="column-search" type="search" form="column-controls" name="f{{ key }}" value="{{ arguments.get('f'~key,'') }}" aria-label="Search {{ labels[key] }} column" aria-describedby="column-hint" placeholder="{{ 'Code or name' if name.strip()=='COLOUR CODE' else 'Search' }}">
+  <button class="column-sort{% if sorted %} sorted{% endif %}" type="submit" form="column-controls" name="column_order" value="{{ key }}:{{ 'desc' if sorted and not descending else 'asc' }}" aria-label="Sort {{ labels[key] }} {{ 'descending' if sorted and not descending else 'ascending' }}">{{ name if name.strip() else labels[key] }} <span aria-hidden="true">{{ '↓' if descending else ('↑' if sorted else '↕') }}</span></button>
+</th>{% endfor %}<th scope="col">Entry</th></tr></thead>
+<tbody>{% for item,data in rows %}<tr {% if sold(register,data) %}class="sold"{% endif %}>
+{% for key,name in columns %}{% if key==coil_key %}{% set coil=display(data.get(key)) %}<th scope="row" class="coil"><a href="{{ url_for('entry',register=register,item=item) }}" aria-label="{{ 'Open entry ' ~ coil if coil.strip() else 'Open entry without coil number, record ' ~ item }}">{{ coil if coil.strip() else 'No coil number' }}</a>{% if sold(register,data) %}<span class="sold-label">NILL — Sold out</span>{% endif %}</th>{% else %}<td>{{ display(data.get(key)) }}</td>{% endif %}{% endfor %}
+<td class="entry-cell"><a href="{{ url_for('entry',register=register,item=item) }}">Open</a></td>
+</tr>{% endfor %}</tbody></table></div>
+{% if rows %}
+<ul class="record-cards" aria-label="{{ register }} entries">
+{% for item,data in rows %}
+{% set coil=display(data.get(coil_key)).strip() %}
+<li class="record-card{% if sold(register,data) %} sold{% endif %}">
+  <a href="{{ url_for('entry',register=register,item=item) }}" aria-label="{{ 'Open entry ' ~ coil if coil else 'Open entry without coil number, record ' ~ item }}">
+    <div class="card-title"><strong>{{ coil or 'No coil number' }}</strong>{% if sold(register,data) %}<span class="sold-label">NILL — Sold out</span>{% endif %}<span class="card-arrow" aria-hidden="true">›</span></div>
+    <dl class="card-specs">
+    {% for key,name in columns if name in ('SIZE', 'WEIGHT', 'QTY.', 'TON', 'COLOUR') and display(data.get(key)).strip() %}
+      <div><dt>{{ labels[key] }}</dt><dd>{{ display(data.get(key)) }}</dd></div>
+    {% endfor %}
+    </dl>
+  </a>
+</li>
+{% endfor %}
+</ul>
+{% else %}<div class="panel empty"><h2>No matching entries</h2><p>Remove a filter or try a different search.</p></div>{% endif %}
+{% if pages>1 %}<nav class="pager" aria-label="Register pages">{% if current>1 %}<a href="{{ url_for('register_view',register=register,page=current-1,**arguments) }}">Previous</a>{% endif %}<span>Page {{ current }} of {{ pages }}</span>{% if current<pages %}<a href="{{ url_for('register_view',register=register,page=current+1,**arguments) }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% elif view=='record' %}
+{% if sold(register,values) %}<p class="sold-label">NILL — Sold out</p>{% endif %}
+{% if row and row.deleted %}<p class="notice">This entry was deleted and can be restored.</p>{% endif %}
+{% if editing %}
+<form method="post" class="panel stack"{% if not row %} id="new-entry"{% endif %}>
+{{ csrf() }}{% if row %}<input type="hidden" name="version" value="{{ row.version }}">{% endif %}
+{% if not row %}<p class="muted">Press Enter to move to the next field.</p><script defer src="{{ url_for('static',filename='entry.js') }}"></script>{% endif %}
+<div class="field-grid">{% for key,name in columns %}{% set kind=field_type(name) %}<label>{{ labels[key] }}<input name="v{{ key }}" value="{{ request.form.get('v'~key,display(values.get(key))) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='date' %}placeholder="YYYY-MM-DD"{% elif kind=='price' %}inputmode="decimal"{% endif %}></label>{% endfor %}</div>
+<div><button type="submit">Save entry</button> <a class="button secondary" href="{{ url_for('entry',register=register,item=row.id) if row else url_for('register_view',register=register) }}">Cancel</a></div>
+</form>
+{% else %}
+<dl class="panel details-grid">{% for key,name in columns %}<div><dt>{{ labels[key] }}</dt><dd>{{ display(values.get(key)) or '—' }}</dd></div>{% endfor %}</dl>
+{% if g.role=='Master' and row.source_sheet %}<p class="muted">Workbook source · {{ row.source_sheet }} · row {{ row.source_row }}</p>{% endif %}
+<div class="tools">
+{% if g.role in ('Master','Edit') and not row.deleted %}<a class="button" href="{{ url_for('entry',register=register,item=row.id,edit=1) }}">Edit entry</a>{% endif %}
+{% if row.deleted or delete_allowed %}
+{% set action='restore' if row.deleted else 'delete' %}
+{% if action=='delete' %}<details class="delete"><summary>Delete entry</summary><p>The Master can restore this entry.</p>{% endif %}
+<form method="post" action="{{ url_for('change_deleted',register=register,item=row.id,action=action) }}">{{ csrf() }}<input type="hidden" name="version" value="{{ row.version }}"><button class="{{ 'secondary' if row.deleted else 'danger' }}">{{ 'Restore entry' if row.deleted else 'Confirm deletion' }}</button></form>
+{% if action=='delete' %}</details>{% endif %}
+{% endif %}
+</div>
+{% endif %}
+{% elif view=='export' %}
+<form method="get" class="panel stack" id="excel-export">
+{% for name,value in arguments.items() if name not in ('download','column','scope') %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+<input type="hidden" name="download" value="1">
+<fieldset><legend>Records to include</legend><label class="check"><input type="radio" name="scope" value="filtered" checked> Current search and filters</label><label class="check"><input type="radio" name="scope" value="full"> Complete register</label></fieldset>
+<fieldset><legend>Columns to include</legend><div class="field-grid">{% for key,name in columns %}{% set billing=bill_field(name) or '' %}<label class="check"><input type="checkbox" name="column" value="{{ key }}" {% if billing!='Client Name' and not billing.startswith('Purchase ') %}checked{% endif %}> {{ labels[key] }}</label>{% endfor %}</div></fieldset>
+<p class="muted">Both options use the current sort order.</p>
+<div><button>Download Excel</button></div>
+</form>
+{% elif view=='admin' %}
+<div class="admin-grid">
+<section class="panel"><h2>Role passwords</h2><p>Changing a password signs out everyone using that access mode.</p>
+<form method="post" class="stack">{{ csrf() }}<input type="hidden" name="action" value="password">
+<label>Access mode<select name="role">{% for role in roles %}<option>{{ role }}</option>{% endfor %}</select></label>
+<label>New password<input type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><div><button>Change password</button></div>
+</form></section>
+<section class="panel"><h2>Deletion permissions</h2>
+<form method="post" class="stack">{{ csrf() }}<input type="hidden" name="action" value="settings">
+<label class="check"><input type="checkbox" name="allow" value="1" {% if allow %}checked{% endif %}> Allow Edit mode to delete entries</label><div><button>Save permission</button></div></form>
+<h2>Change history</h2><p>History records access mode and time. Shared passwords cannot identify individual employees.</p><a href="{{ url_for('history') }}">Open change history</a></section>
+<section class="panel"><h2>Custom fields</h2>
+<form method="post" class="stack">{{ csrf() }}<input type="hidden" name="action" value="add_field">
+<label>Register<select name="register">{% for reg in registers %}<option>{{ reg }}</option>{% endfor %}</select></label>
+<label>Field name<input name="name" required maxlength="80"></label><div><button>Add field</button></div>
+</form>
+{% for field in custom %}<form method="post" class="config-line">{{ csrf() }}<input type="hidden" name="field" value="{{ field.id }}"><span>{{ field.register }} · {{ field.name }}</span><button class="secondary" name="action" value="{{ 'hide_field' if field.active else 'restore_field' }}">{{ 'Review hiding' if field.active else 'Restore field' }}</button></form>{% endfor %}
+</section>
+<section class="panel"><h2>Deleted entries</h2>{% for item in trash %}<p><a href="{{ url_for('entry',register=item.register,item=item.id) }}">{{ item.register }} · Entry {{ item.id }}</a></p>{% else %}<p>No deleted entries.</p>{% endfor %}</section>
+</div>
+{% elif view=='field_confirm' %}
+<div class="panel"><p>Hide <strong>{{ field.name }}</strong> in {{ field.register }}? This affects {{ count }} entries with stored values. Restoring the field makes those values visible again.</p>
+<form method="post" action="{{ url_for('admin') }}">{{ csrf() }}<input type="hidden" name="action" value="hide_field"><input type="hidden" name="field" value="{{ field.id }}"><input type="hidden" name="confirm" value="yes"><button>Confirm hiding</button></form></div>
+{% elif view=='audit' %}
+<div class="panel">{% for event in events %}
+<details class="audit"><summary>{{ event.time }} · {{ event.role }} · {{ event.action }} · {{ event.target }}</summary><h3>Before</h3><pre>{{ event.before }}</pre><h3>After</h3><pre>{{ event.after }}</pre></details>
+{% else %}<p>No history on this page.</p>{% endfor %}
+<nav class="pager" aria-label="History pages">{% if start %}<a href="{{ url_for('history',offset=[start-50,0]|max) }}">Newer</a>{% endif %}{% if more %}<a href="{{ url_for('history',offset=start+50) }}">Older</a>{% endif %}</nav></div>
+{% elif view=='import' %}
+{% if saved %}<p class="notice">Initial migration has been confirmed. The reconciliation report is kept here for Master review.</p>{% endif %}
+{% if not saved %}
+<form class="panel stack" method="post" enctype="multipart/form-data">{{ csrf() }}<input type="hidden" name="action" value="preview">
+<label>Original Excel workbook<input type="file" name="workbook" accept=".xlsx" required></label><div><button>Preview import</button></div>
+</form>
+{% endif %}
+{% set report=report or saved %}
+{% if report %}
+<section class="panel stack">
+<h2>{{ 'Import preview' if not saved else 'Migration report' }}</h2>
+<p>Accepted rows use the mapped register columns. Held rows stay outside the register. Unmapped cells and dates that need review are listed below.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Import summary"><table><thead><tr><th scope="col">Sheet</th><th scope="col">Accepted</th><th scope="col">Held</th><th scope="col">NILL</th><th scope="col">Accepted with warnings</th></tr></thead>
+<tbody>{% for sheet in report.sheets %}<tr><th scope="row">{{ sheet.name }}</th>
+{% if sheet.report %}<td colspan="4">{{ sheet.report }}</td>{% else %}<td>{{ sheet.accepted }}</td><td>{{ sheet.held }}</td><td>{{ sheet.sold }}</td><td>{{ sheet.warnings }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+<details><summary>Workbook headings by sheet</summary>{% for sheet in report.sheets if sheet.headers %}<h3>{{ sheet.name }}</h3><p>{{ sheet.title|join(' / ') }}</p><ol>{% for header in sheet.headers %}<li>{{ header if header.strip() else 'Blank source heading' }}</li>{% endfor %}</ol>{% endfor %}</details>
+{% if report.rows %}<details><summary>Accepted rows ({{ report.rows|length }})</summary>
+{% for sheet in report.sheets if sheet.headers %}
+<h3>{{ sheet.name }}</h3><div class="table-wrap preview-table" tabindex="0" role="region" aria-label="{{ sheet.name }} import preview">
+<table><thead><tr><th scope="col">Source row</th>{% for header in sheet.headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr></thead><tbody>
+{% for register,source,line,values in report.rows if register==sheet.name %}<tr {% if sold(register,values) %}class="sold"{% endif %}><th scope="row">{{ line }}{% if sold(register,values) %} · NILL — Sold out{% endif %}</th>{% for header in sheet.headers %}<td>{{ display(values.get((loop.index0|string))) }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>{% endfor %}</details>{% endif %}
+<details><summary>Rows or cells needing review ({{ report.issues|length }})</summary>
+{% for issue in report.issues %}<details class="audit"><summary>{{ issue.sheet }} · row {{ issue.row }} · {{ issue.notes|join(' · ') }}</summary>
+{% if issue['values'] %}<p>Held row values, in source column order</p><ul>{% for key,value in issue['values'].items() %}<li>Column {{ key|int+1 }} · {{ display(value) }}</li>{% endfor %}</ul>{% endif %}
+{% if issue.unmapped %}<ul>{% for address,value in issue.unmapped.items() %}<li>{{ address }} · {{ display(value) }}</li>{% endfor %}</ul>{% endif %}
+</details>{% endfor %}</details>
+{% if not saved and report.rows %}
+<form method="post" class="stack">{{ csrf() }}<input type="hidden" name="action" value="confirm"><input type="hidden" name="hash" value="{{ report.hash }}">
+<label class="check"><input type="checkbox" required name="ack" value="yes"> I reviewed the preview and approve importing the {{ report.rows|length }} accepted rows.</label>
+<div><button>Confirm import</button></div></form>
+{% endif %}
+</section>
+{% endif %}
+{% endif %}
+</main>
+</div>
+<div id="loading-feedback" class="loading-feedback" hidden>
+  <div class="loading-screen" aria-hidden="true">
+    <div class="loading-block loading-heading"></div>
+    <div class="loading-block loading-filters"></div>
+    {% for _ in range(5) %}<div class="loading-block loading-row"><span></span><span></span><span></span></div>{% endfor %}
+  </div>
+</div>
+<div class="loading-announcement" role="status" aria-live="polite"></div>
+</body>
+</html>
