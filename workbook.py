@@ -226,6 +226,13 @@ def export(register, fields, records, selection):
     sheet.append([f"PH Steels | {register}"])
     sheet.append([f"{selection} | {today:%d %b %Y} | {len(records):,} records"])
     navy, yellow = "172D3B", "FFF1A8"
+    sold_flags = [sold(register,row) for row in records]
+    if any(sold_flags):
+        legend = sheet.cell(3,1,"Yellow rows: NILL — Sold out")
+        legend.font = Font(name="Calibri",bold=True,color=navy)
+        legend.fill = PatternFill("solid",fgColor=yellow)
+        legend.alignment = Alignment(wrap_text=True,vertical="center")
+        sheet.row_dimensions[3].height = 42 if len(fields)==1 else 20
     for i,(key, heading) in enumerate(fields,1):
         cell = sheet.cell(4,i,heading)
         cell.data_type = "s"
@@ -233,7 +240,7 @@ def export(register, fields, records, selection):
         cell.fill = PatternFill("solid",fgColor=navy)
         cell.alignment = Alignment(wrap_text=True,vertical="center")
         sheet.column_dimensions[letter(i)].width = min(42,max(14,len(heading)+3,max((len(display(row.get(key)))+2 for row in records),default=0)))
-    for j,row in enumerate(records,5):
+    for j,(row,is_sold) in enumerate(zip(records,sold_flags),5):
         lines = 1
         for i,(key, heading) in enumerate(fields,1):
             value = row.get(key)
@@ -256,13 +263,13 @@ def export(register, fields, records, selection):
                 elif isinstance(value,Real) and heading in {"QTY.","TON","WEIGHT","WAIGHT","BALANCE","BALANCE/NILL"}:
                     cell.number_format = "0.000"
             cell.alignment = Alignment(wrap_text=True,vertical="center")
-            cell.fill = PatternFill("solid",fgColor=yellow if sold(register,row) else ("F0F5F7" if j%2 else "FFFFFF"))
+            cell.fill = PatternFill("solid",fgColor=yellow if is_sold else ("F0F5F7" if j%2 else "FFFFFF"))
             width = int(sheet.column_dimensions[letter(i)].width) - 2
             lines = max(lines, sum(max(1,(len(line)+width-1)//width) for line in display(value).splitlines()))
         sheet.row_dimensions[j].height = min(409, 15*lines)
     sheet["A1"].font = Font(name="Calibri",bold=True,color=navy,size=20)
-    for j in (1,2):
-        if len(fields) > 1:
+    for j in (1,2,3):
+        if len(fields) > 1 and sheet.cell(j,1).value is not None:
             sheet.merge_cells(start_row=j, start_column=1, end_row=j, end_column=len(fields))
     sheet.row_dimensions[1].height = 30
     sheet.row_dimensions[4].height = 32

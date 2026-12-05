@@ -13,3 +13,8 @@ __pycache__/
 *.bak
 /backups/
 /outputs/
+/.claude-flow/
+*.pem
+*.key
+*.p12
+*.pfx

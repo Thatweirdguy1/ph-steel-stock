@@ -77,7 +77,10 @@ def run():
         assert b"Search COLOUR column" in view.get(REGISTER+"?f10=no-such-colour").data
         assert b"0 matching entries" in view.get(REGISTER+"?f10=no-such-colour").data
         descending = view.get(REGISTER+"/export?download=1&column=0&column_order=3:desc&status=sold").data
-        assert [r[0] for r in list(load_workbook(BytesIO(descending)).active.values)[4:]] == ["00043","00042"]
+        sold_export = load_workbook(BytesIO(descending)).active
+        assert [r[0] for r in list(sold_export.values)[4:]] == ["00043","00042"]
+        assert sold_export["A3"].value.startswith("Yellow rows: NILL")
+        assert sold_export.max_column == 1
         item = REGISTER+"/entry/100"
         assert post(create,item,v0="refused",version="1").status_code == 403
         assert post(create,item+"/delete",version="1").status_code == 403
