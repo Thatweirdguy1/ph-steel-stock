@@ -79,7 +79,7 @@ def run():
         descending = view.get(REGISTER+"/export?download=1&column=0&column_order=3:desc&status=sold").data
         sold_export = load_workbook(BytesIO(descending)).active
         assert [r[0] for r in list(sold_export.values)[4:]] == ["00043","00042"]
-        assert sold_export["A3"].value.startswith("Yellow rows: NILL")
+        assert sold_export["A3"].value == "Yellow rows: NILL — completely sold out, nothing remaining"
         assert sold_export.max_column == 1
         item = REGISTER+"/entry/100"
         assert post(create,item,v0="refused",version="1").status_code == 403

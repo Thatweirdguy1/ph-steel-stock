@@ -228,11 +228,11 @@ def export(register, fields, records, selection):
     navy, yellow = "172D3B", "FFF1A8"
     sold_flags = [sold(register,row) for row in records]
     if any(sold_flags):
-        legend = sheet.cell(3,1,"Yellow rows: NILL — Sold out")
+        legend = sheet.cell(3,1,"Yellow rows: NILL — completely sold out, nothing remaining")
         legend.font = Font(name="Calibri",bold=True,color=navy)
         legend.fill = PatternFill("solid",fgColor=yellow)
         legend.alignment = Alignment(wrap_text=True,vertical="center")
-        sheet.row_dimensions[3].height = 42 if len(fields)==1 else 20
+        sheet.row_dimensions[3].height = 66 if len(fields)==1 else 32
     for i,(key, heading) in enumerate(fields,1):
         cell = sheet.cell(4,i,heading)
         cell.data_type = "s"
