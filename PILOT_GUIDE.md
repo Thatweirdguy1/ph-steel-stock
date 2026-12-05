@@ -1,0 +1,39 @@
+# PH Steels staff pilot guide
+
+## Open the app
+
+For rehearsal, use the pilot address your owner provides. On the host computer the standard app uses http://127.0.0.1:8765/. Choose your assigned role and enter its password privately. View can browse and export. Create can also add entries. Edit can also update saved entries, and can delete only when Master allows it. Master manages access settings.
+
+## Find and sort stock
+
+1. Open the register. Use **Search all fields** for a coil or bill number, or search above the specific column to narrow it down. Type bill numbers with their leading zeros and punctuation. Begin a column search with `=` for an exact match. On a phone, open **Field filters**.
+2. Combine column searches and **Stock status** to narrow results. Apply the filters, remove an individual filter using its remove control, or choose **Clear filters and sort** to reset the register.
+3. Click a column heading to sort, then click again to reverse it. You can also use **Sort by**, **Direction** and **Apply**.
+4. **NILL** means completely sold out, with nothing remaining. An unmarked entry has no NILL mark. Confirm availability before promising any stock.
+
+## Save and edit stock
+
+With Create, Edit or Master, choose **New entry**, fill any fields you have and choose **Save entry**. All business fields are optional. You can save a partial or entirely blank entry. A saved entry without a coil number opens from **No coil number**. In the isolated pilot, use only synthetic entries and bill values.
+
+With Edit or Master, open a saved entry, choose **Edit entry**, update the fields you are permitted to change and save. Leave real bill prices blank until the owner agrees how each price should be recorded.
+
+## Export and sign out
+
+1. Apply the search, filters and sort you need. Choose **Export Excel** and select the option for the current search and filters.
+2. Select the columns the client needs, then choose **Download Excel**. Client Name and the purchase bill fields start unchecked. Open the workbook and review all included client and purchase information before sharing. Confirm the sold-out legend explains NILL.
+3. Choose **Sign out** when finished.
+
+## Owner setup for local rehearsal
+
+In a new PowerShell window opened in the project folder, use a fresh database under `instance\staff-pilot`. Use only synthetic entries. The isolated pilot starts empty.
+
+```powershell
+$Host.UI.RawUI.WindowTitle = 'PH Steels PILOT | synthetic stock only'
+$env:PH_DB = Join-Path (Get-Location).Path 'instance\staff-pilot\stock.sqlite3'
+$env:PH_LOCAL_PROXY = '0'
+$env:PH_SECURE_COOKIE = '0'
+```
+
+For first-time setup, run `python app.py setup` in that same window and enter separate temporary passwords privately. If setup reports an error, correct it and complete setup before serving. On later visits, skip setup and use the existing pilot credentials.
+
+Start with `python app.py serve --port 8769` in the pilot window. Once the console reports startup, open http://localhost:8769/ in a separate browser profile. Label the bookmark **PH Steels PILOT** and confirm port **8769** before any practice save or deletion. Leave the pilot console open during rehearsal. Stop it with Ctrl+C in that window when finished.

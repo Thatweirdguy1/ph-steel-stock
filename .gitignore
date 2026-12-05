@@ -7,6 +7,8 @@ __pycache__/
 
 # Local operating files and exports
 /HANDOFF.md
+/PILOT_RESULTS.md
+/PILOT_DECISIONS.md
 /image.webp
 *.db
 *.db-*
