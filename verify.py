@@ -53,6 +53,12 @@ def run():
         number, day, price, client_name = (bill[heading] for heading in
             ("Sale Bill Number","Sale Bill Date","Sale Bill Price","Client Name"))
         master,view,create,edit = [login(role) for role in ROLES]
+        assert b"Search all registers" in view.get("/").data
+        assert b"New entry" not in view.get("/").data
+        assert all(name.encode() in view.get("/").data for name in LAYOUT)
+        assert view.get("/new?register=GL").status_code == 403
+        assert create.get("/new?register=GL").location == "/register/GL/new"
+        assert create.get("/new?register=invalid").status_code == 400
         for path, column in (("/register/E%20PACK%20RETURN", 2), ("/register/SLIT%20COIL", 3)):
             page = view.get(path+"/export").data
             assert b"WEIGHT" in page and b"WAIGHT" not in page
@@ -119,9 +125,18 @@ def run():
         assert post(master,"/admin",action="settings",allow="1").status_code == 302
         assert post(edit,item+"/delete",version="2").status_code == 302
         assert view.get(item).status_code == 404
+        assert view.get(item+"/history").status_code == 404
+        assert b"0 matching entries" in view.get("/?q=00042").data
         assert post(edit,item+"/restore",version="3").status_code == 403
         assert post(master,item+"/restore",version="3").status_code == 302
         assert view.get(item).status_code == 200
+        assert b"Coil history" in view.get(item).data
+        assert b"1 matching entry" in view.get("/?q=00042").data
+        assert b"000/LEG-2" in view.get("/?q=000%2FLEG-2").data
+        events = view.get(item+"/history").data
+        assert all(action in events for action in (b"Create", b"Edit", b"Delete", b"Restore"))
+        assert b'<th scope="row">QTY.</th><td>2</td><td>3</td>' in events
+        assert view.get("/register/GL/entry/100/history").status_code == 404
         for client in (master,view,create,edit):
             assert client.get(REGISTER+"/export").status_code == 200
         columns = "".join(f"&column={i}" for i in range(16))

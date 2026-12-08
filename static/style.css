@@ -62,7 +62,14 @@ button:hover, .button:hover { background: var(--sky-hover); }
 .shell { display: grid; grid-template-columns: 13rem minmax(0, 1fr); min-height: calc(100vh - 72px); }
 aside { border-right: 1px solid var(--line); padding: 1.45rem .75rem; background: var(--nav); min-width: 0; }
 aside nav { position: sticky; top: 1rem; }
-aside h2 { margin: 0 .72rem .9rem; color: var(--muted); font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; }
+.register-menu { position: sticky; top: 1rem; }
+.register-menu > summary { display: flex; gap: .55rem; align-items: center; justify-content: flex-start; padding: .55rem .35rem; min-height: 44px; cursor: pointer; font-weight: 750; color: var(--muted); }
+.register-menu > summary::-webkit-details-marker { display: none; }
+.register-menu > summary span:first-child { font-size: 1.25rem; }
+.register-menu:not([open]) > summary span:last-child { display: none; }
+@media (min-width: 761px) {
+  .shell:has(.register-menu:not([open])) { grid-template-columns: 3.5rem minmax(0, 1fr); }
+}
 aside a {
   display: block; margin-bottom: .25rem; padding: .68rem .72rem;
   border: 1px solid transparent; border-radius: 7px; color: var(--muted);
@@ -327,6 +334,14 @@ aside { border-right-color: #ffffff; }
 .register-hero .secondary { background: #102c45e6; color: #fff; border-color: #a4dcff; }
 .register-hero .secondary:hover { background: #1b4e72; }
 .register-hero :focus-visible { outline-color: #ffe59a; }
+.home-search { width: min(100%, 36rem); align-items: end; }
+.home-search label { color: #fff; text-shadow: 0 1px 5px #00101f; }
+.home-search input { background: #fffffff5; }
+.home-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: 1rem; }
+.home-panels h2, .home-matches { margin: 0; }
+.home-panels nav a { padding: .55rem .7rem; border: 1px solid var(--sky-line); border-radius: .55rem; background: var(--sky-soft); }
+.home-matches { padding: 0; list-style: none; }
+.home-matches li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1rem; padding: .85rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 aside {
   background-image: radial-gradient(circle, #5589ab2b 1px, transparent 1.4px),
                     linear-gradient(160deg, #e8f6fff0, #ffffffb0 65%, #fff2cb80);

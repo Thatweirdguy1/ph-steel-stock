@@ -268,7 +268,34 @@ def can_delete():
 @app.get("/")
 @require()
 def home():
-    return redirect(url_for("register_view", register=next(iter(LAYOUT))))
+    query = request.args.get("q", "").strip()
+    terms = search_text(query).split()
+    matches = []
+    if terms:
+        columns = {register: fields(register) for register in LAYOUT}
+        bill_keys = {register: {bill_field(name): key for key, name in register_fields}
+                     for register, register_fields in columns.items()}
+        for row in db().execute("SELECT id,register,data FROM stock WHERE deleted=0 ORDER BY register,id"):
+            register = row["register"]
+            data = json.loads(row["data"])
+            if register in columns and matches_search(data, columns[register], terms):
+                keys = bill_keys[register]
+                matches.append((row["id"], register, display(data.get(str(LAYOUT[register][3]))),
+                                display(data.get(keys.get("Sale Bill Number"))),
+                                display(data.get(keys.get("Purchase Bill Number"))), sold(register, data)))
+    pages = max(1, (len(matches)+49)//50)
+    current = min(pages, max(1, request.args.get("page", 1, type=int)))
+    return page("home", "Stock registers", query=query, matches=matches[(current-1)*50:current*50],
+                count=len(matches), current=current, pages=pages)
+
+
+@app.get("/new")
+@require("Master", "Create", "Edit")
+def choose_register():
+    register = request.args.get("register")
+    if register not in LAYOUT:
+        abort(400, "Select a stock register.")
+    return redirect(url_for("new", register=register))
 
 
 def query_arguments(columns):
@@ -432,6 +459,30 @@ def record(register, item):
     if not row:
         abort(404)
     return row
+
+
+@app.get("/register/<register>/entry/<int:item>/history")
+@require()
+def coil_history(register, item):
+    columns = fields(register)
+    row = record(register, item)
+    if row["deleted"] and g.role != "Master":
+        abort(404)
+    names = labels(columns)
+    events = []
+    for event in db().execute(
+        """SELECT time,role,action,before,after FROM audit
+           WHERE target=? AND action IN ('Create','Import entry','Edit','Delete','Restore')
+           ORDER BY id DESC""", (str(item),)
+    ):
+        changes = []
+        if event["action"] == "Edit":
+            before, after = json.loads(event["before"]), json.loads(event["after"])
+            changes = [(names[key], display(before.get(key)), display(after.get(key)))
+                       for key, _ in columns if before.get(key) != after.get(key)]
+        events.append((event["time"], event["role"], event["action"], changes))
+    return page("coil_history", "Coil history", register=register, item=item,
+                coil=display(json.loads(row["data"]).get(str(LAYOUT[register][3]))), events=events)
 
 
 def read_record(columns, original):

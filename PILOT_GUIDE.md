@@ -6,6 +6,8 @@ For rehearsal, use the pilot address your owner provides. On the host computer t
 
 ## Find and sort stock
 
+Use **Home** to search all registers by coil number, bill number, or another stock detail. Each match links to its entry. You can also open any register from **Browse registers**. Use **☰** to collapse or expand the desktop sidebar.
+
 1. Open the register. Use **Search all fields** for a coil or bill number, or search above the specific column to narrow it down. Type bill numbers with their leading zeros and punctuation. Begin a column search with `=` for an exact match. On a phone, open **Field filters**.
 2. Combine column searches and **Stock status** to narrow results. Apply the filters, remove an individual filter using its remove control, or choose **Clear filters and sort** to reset the register.
 3. Click a column heading to sort, then click again to reverse it. You can also use **Sort by**, **Direction** and **Apply**.
@@ -14,6 +16,8 @@ For rehearsal, use the pilot address your owner provides. On the host computer t
 Choose **Stock summary** to see totals for the current search and filters across all result pages. Use **Show entire register** to include every non-deleted entry. The summary shows weight, tonnage or quantity, plus a colour chart and NILL count where tracked.
 
 ## Save and edit stock
+
+To start from Home, choose a register under **New entry** and select **Continue**. On a saved entry, choose **Coil history** to review recorded changes, their times, and the access roles that made them.
 
 With Create, Edit or Master, choose **New entry**, fill any fields you have and choose **Save entry**. All business fields are optional. You can save a partial or entirely blank entry. A saved entry without a coil number opens from **No coil number**. In the isolated pilot, use only synthetic entries and bill values.
 

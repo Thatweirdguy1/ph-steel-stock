@@ -26,24 +26,28 @@
 <div class="shell{% if not g.role %} guest{% endif %}{% if view=='login' %} sign-in{% endif %}">
 {% if g.role %}
 <aside>
-  <nav aria-label="Stock registers">
-    <h2>Registers</h2>
-    {{ register_links() }}
-  </nav>
+  <details class="register-menu" open>
+    <summary aria-label="Toggle register sidebar"><span aria-hidden="true">☰</span> <span>Registers</span></summary>
+    <nav aria-label="Stock registers">
+      <a href="{{ url_for('home') }}" {% if view=='home' %}aria-current="page"{% endif %}>Home</a>
+      {{ register_links() }}
+    </nav>
+  </details>
 </aside>
 {% endif %}
 <main id="main">
 {% if g.role %}
 <details class="mobile-registers">
-  <summary>Switch register</summary>
-  <nav aria-label="Stock registers">{{ register_links() }}</nav>
+  <summary>☰ Switch register</summary>
+  <nav aria-label="Stock registers"><a href="{{ url_for('home') }}">Home</a>{{ register_links() }}</nav>
 </details>
 {% endif %}
 {% if view in ('record','export') %}{{ back() }}{% endif %}
+{% if view=='coil_history' %}<a class="subtle" href="{{ url_for('entry',register=register,item=item) }}">← Entry details</a>{% endif %}
 {% if view=='summary' %}<a class="subtle" href="{{ url_for('register_view',register=register,**arguments) }}">← {{ register }}</a>{% endif %}
 {% if view in ('audit','field_confirm') %}<a class="subtle" href="{{ url_for('admin') }}">← Master settings</a>{% endif %}
-<div class="heading{% if view=='register' %} register-hero{% endif %}">
-{% if view=='register' %}
+<div class="heading{% if view in ('register','home') %} register-hero{% endif %}">
+{% if view in ('register','home') %}
 <div class="hero-scene" aria-hidden="true"><div class="hero-steel"></div><div class="hero-glint"></div></div>
 <script defer src="{{ url_for('static',filename='hero-motion.js') }}"></script>
 {% endif %}
@@ -54,6 +58,12 @@
   <a class="button secondary" href="{{ url_for('export_view',register=register,**arguments) }}">Export Excel</a>
   {% if g.role!='View' %}<a class="button" href="{{ url_for('new',register=register) }}">New entry</a>{% endif %}
 </div>
+{% endif %}
+{% if view=='home' %}
+<form class="home-search filter-row" method="get" action="{{ url_for('home') }}">
+  <label class="grow">Search all registers<input name="q" type="search" value="{{ query }}" placeholder="Coil number, bill number or other stock details" required></label>
+  <button>Search</button>
+</form>
 {% endif %}
 </div>
 {% if message %}<p class="notice" role="alert">{{ message }}</p>{% endif %}
@@ -72,6 +82,32 @@
 <p>Initial setup is pending. Run <code>python app.py setup</code> on the server to configure the four access modes.</p>
 {% endif %}
 </section>
+{% elif view=='home' %}
+{% if query %}
+<section class="panel stack" aria-labelledby="search-results">
+  <div class="results"><h2 id="search-results">{{ count }} {{ 'matching entry' if count==1 else 'matching entries' }}</h2><a href="{{ url_for('home') }}">Clear search</a></div>
+  <ul class="home-matches">
+    {% for item, reg, coil, sale, purchase, is_sold in matches %}
+    <li><a href="{{ url_for('entry',register=reg,item=item) }}">{{ coil or 'No coil number' }} <small>· {{ reg }} · Entry {{ item }}</small></a>
+    {% if is_sold %}<span class="sold-label">NILL — Sold out</span>{% endif %}
+    {% if sale %}<span>Sale bill {{ sale }}</span>{% endif %}
+    {% if purchase %}<span>Purchase bill {{ purchase }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if pages>1 %}<nav class="pager" aria-label="Search results pages">{% if current>1 %}<a href="{{ url_for('home',q=query,page=current-1) }}">Previous</a>{% endif %}<span>Page {{ current }} of {{ pages }}</span>{% if current<pages %}<a href="{{ url_for('home',q=query,page=current+1) }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% endif %}
+<div class="home-panels">
+  {% if g.role!='View' %}
+  <section class="panel stack"><h2>New entry</h2>
+    <form class="filter-row" method="get" action="{{ url_for('choose_register') }}">
+      <label class="grow">Register<select name="register" required><option value="">Select a register</option>{% for reg in registers %}<option>{{ reg }}</option>{% endfor %}</select></label>
+      <button>Continue</button>
+    </form>
+  </section>
+  {% endif %}
+  <section class="panel stack"><h2>Browse registers</h2><nav class="tools" aria-label="Browse registers">{{ register_links() }}</nav></section>
+</div>
 {% elif view=='register' %}
 {% set active_filters=arguments.items()|selectattr('0','match_field')|selectattr('1')|list %}
 <form class="panel filters" method="get">
@@ -205,6 +241,7 @@
 <dl class="panel details-grid">{% for key,name in columns %}<div><dt>{{ labels[key] }}</dt><dd>{{ display(values.get(key)) or '—' }}</dd></div>{% endfor %}</dl>
 {% if g.role=='Master' and row.source_sheet %}<p class="muted">Workbook source · {{ row.source_sheet }} · row {{ row.source_row }}</p>{% endif %}
 <div class="tools">
+<a class="button secondary" href="{{ url_for('coil_history',register=register,item=row.id) }}">Coil history</a>
 {% if g.role in ('Master','Edit') and not row.deleted %}<a class="button" href="{{ url_for('entry',register=register,item=row.id,edit=1) }}">Edit entry</a>{% endif %}
 {% if row.deleted or delete_allowed %}
 {% set action='restore' if row.deleted else 'delete' %}
@@ -214,6 +251,18 @@
 {% endif %}
 </div>
 {% endif %}
+{% elif view=='coil_history' %}
+<p class="muted">{{ register }} · {{ coil or 'No coil number' }} · Entry {{ item }}. Times are shown in UTC. Changes are attributed to the access role.</p>
+<section class="panel stack" aria-label="Coil changes">
+{% for time, role, action, changes in events %}
+  <details class="audit"{% if loop.first %} open{% endif %}><summary>{{ time }} · {{ role or 'System' }} · {{ action }}</summary>
+  {% if changes %}
+  <table><thead><tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+  <tbody>{% for name, before, after in changes %}<tr><th scope="row">{{ name }}</th><td>{{ before or '—' }}</td><td>{{ after or '—' }}</td></tr>{% endfor %}</tbody></table>
+  {% elif action=='Edit' %}<p>No changes to visible fields.</p>{% endif %}
+  </details>
+{% else %}<p>No recorded history for this entry.</p>{% endfor %}
+</section>
 {% elif view=='export' %}
 <form method="get" class="panel stack" id="excel-export">
 {% for name,value in arguments.items() if name not in ('download','column','scope') %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
