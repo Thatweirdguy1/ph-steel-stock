@@ -11,9 +11,13 @@ For rehearsal, use the pilot address your owner provides. On the host computer t
 3. Click a column heading to sort, then click again to reverse it. You can also use **Sort by**, **Direction** and **Apply**.
 4. **NILL** means completely sold out, with nothing remaining. An unmarked entry has no NILL mark. Confirm availability before promising any stock.
 
+Choose **Stock summary** to see totals for the entire register, including sold-out entries. The summary shows weight, tonnage or quantity according to the register, plus a colour chart and NILL count where the register tracks those values.
+
 ## Save and edit stock
 
 With Create, Edit or Master, choose **New entry**, fill any fields you have and choose **Save entry**. All business fields are optional. You can save a partial or entirely blank entry. A saved entry without a coil number opens from **No coil number**. In the isolated pilot, use only synthetic entries and bill values.
+
+Use the calendar control on date fields to pick a date. Start typing in **Colour** to see suggestions from that register, or type a new colour. Both sale and purchase bill prices exclude GST.
 
 With Edit or Master, open a saved entry, choose **Edit entry**, update the fields you are permitted to change and save. Leave real bill prices blank until the owner agrees how each price should be recorded.
 

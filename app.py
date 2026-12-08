@@ -1,6 +1,8 @@
 import argparse
+from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
+from decimal import Decimal
 from functools import wraps
 from getpass import getpass
 from hashlib import sha256
@@ -179,8 +181,16 @@ def error(err):
 
 
 def page(view, title, **values):
+    if view == "record" and values["editing"]:
+        values["colour_options"] = colour_options(values["register"], values["columns"])
     return render_template("page.html", view=view, title=title, roles=ROLES, registers=LAYOUT,
-                           display=display, sold=sold, field_type=field_type, bill_field=bill_field, **values)
+                           display=display, sold=sold, field_type=field_type, bill_field=bill_field,
+                           calendar_value=calendar_value, **values)
+
+
+def calendar_value(value):
+    parsed = recognized_date(display(value))
+    return parsed.date().isoformat() if parsed else ""
 
 
 @app.route("/login", methods=["GET","POST"])
@@ -269,6 +279,20 @@ def search_text(value):
     return " ".join(unicodedata.normalize("NFKC", display(value)).casefold().split())
 
 
+def colour_options(register, columns):
+    colour_keys = [key for key, name in columns if name.strip().upper() == "COLOUR"]
+    if not colour_keys:
+        return {}
+    options = {key: {} for key in colour_keys}
+    for row in db().execute("SELECT data FROM stock WHERE register=? AND deleted=0 ORDER BY id", (register,)):
+        data = json.loads(row["data"])
+        for key in colour_keys:
+            value = " ".join(display(data.get(key)).split())
+            if value:
+                options[key].setdefault(search_text(value), value)
+    return {key: sorted(choices.values(), key=search_text) for key, choices in options.items()}
+
+
 def matches_field(value, term, kind):
     text = search_text(value)
     if not term.startswith("=") or len(term) == 1:
@@ -355,6 +379,43 @@ def export_view(register):
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+@app.get("/register/<register>/summary")
+@require()
+def register_summary(register):
+    fields(register)
+    _, _, status_index, _, headings = LAYOUT[register]
+    quantity_index, quantity_label = next(
+        (str(index), name) for index, name in enumerate(headings)
+        if name in {"QTY.", "TON", "WEIGHT", "WAIGHT"}
+    )
+    colour_index = str(headings.index("COLOUR")) if "COLOUR" in headings else None
+    colours = Counter()
+    colour_labels = {}
+    total = Decimal(0)
+    count = sold_count = missing_quantity = 0
+    for row in db().execute("SELECT data FROM stock WHERE register=? AND deleted=0 ORDER BY id", (register,)):
+        data = json.loads(row["data"])
+        count += 1
+        sold_count += sold(register, data)
+        value = data.get(quantity_index)
+        amount = Decimal(str(value)) if type(value) in (int, float) else price_decimal(display(value).strip())
+        if amount is None or not amount.is_finite():
+            missing_quantity += 1
+        else:
+            total += amount
+        if colour_index is not None:
+            colour = data.get(colour_index)
+            key = search_text(colour)
+            colour_labels.setdefault(key, " ".join(display(colour).split()) or "Unspecified")
+            colours[key] += 1
+    chart = [(colour_labels[key], colours[key]) for key in sorted(colours, key=lambda key: (-colours[key], not key, key))]
+    return page("summary", f"{register} summary", register=register, count=count, sold_count=sold_count,
+                tracks_nill=status_index is not None, tracks_colour=colour_index is not None,
+                quantity_label={"QTY.": "Total quantity", "TON": "Total tonnage"}.get(quantity_label, "Total weight"),
+                total=format(total.normalize(), "f"), missing_quantity=missing_quantity, chart=chart,
+                chart_max=max(colours.values(), default=1))
+
+
 def record(register, item):
     row = db().execute("SELECT * FROM stock WHERE register=? AND id=?",(register,item)).fetchone()
     if not row:
@@ -373,6 +434,12 @@ def read_record(columns, original):
         if text == display(original.get(key)):
             continue
         kind = field_type(name)
+        if kind == "date":
+            existing = calendar_value(original.get(key))
+            if text and text == existing:
+                continue
+            if not text and not existing and not request.form.get(f"clear{key}"):
+                continue
         if not text.strip():
             values.pop(key,None)
         elif kind == "price":

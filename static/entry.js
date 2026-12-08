@@ -1,5 +1,5 @@
 const entryForm = document.getElementById("new-entry");
-const entryFields = [...entryForm.querySelectorAll(".field-grid input")];
+const entryFields = [...entryForm.querySelectorAll('.field-grid input:not([type="checkbox"])')];
 const saveEntry = entryForm.querySelector('button[type="submit"]');
 
 entryForm.addEventListener("keydown", (event) => {

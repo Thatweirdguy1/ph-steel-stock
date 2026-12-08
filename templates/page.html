@@ -39,7 +39,7 @@
   <nav aria-label="Stock registers">{{ register_links() }}</nav>
 </details>
 {% endif %}
-{% if view in ('record','export') %}{{ back() }}{% endif %}
+{% if view in ('record','export','summary') %}{{ back() }}{% endif %}
 {% if view in ('audit','field_confirm') %}<a class="subtle" href="{{ url_for('admin') }}">← Master settings</a>{% endif %}
 <div class="heading{% if view=='register' %} register-hero{% endif %}">
 {% if view=='register' %}
@@ -49,6 +49,7 @@
 <h1>{{ title }}</h1>
 {% if view=='register' %}
 <div class="tools">
+  <a class="button secondary" href="{{ url_for('register_summary',register=register) }}">Stock summary</a>
   <a class="button secondary" href="{{ url_for('export_view',register=register,**arguments) }}">Export Excel</a>
   {% if g.role!='View' %}<a class="button" href="{{ url_for('new',register=register) }}">New entry</a>{% endif %}
 </div>
@@ -135,6 +136,27 @@
 {% else %}<div class="panel empty"><h2>No matching entries</h2><p>Remove a filter or try a different search.</p></div>{% endif %}
 {% if pages>1 %}<nav class="pager" aria-label="Register pages">{% if current>1 %}<a href="{{ url_for('register_view',register=register,page=current-1,**arguments) }}">Previous</a>{% endif %}<span>Page {{ current }} of {{ pages }}</span>{% if current<pages %}<a href="{{ url_for('register_view',register=register,page=current+1,**arguments) }}">Next</a>{% endif %}</nav>{% endif %}
 </section>
+{% elif view=='summary' %}
+<p class="muted">Entire register. Totals include sold-out entries and exclude deleted entries.</p>
+<dl class="details-grid summary-metrics">
+  <div class="panel"><dt>Entries</dt><dd>{{ count }}</dd></div>
+  <div class="panel"><dt>{{ quantity_label }}</dt><dd>{{ total }}</dd>
+    {% if missing_quantity %}<small>{{ missing_quantity }} entries without a numeric value</small>{% endif %}
+  </div>
+  <div class="panel"><dt>NILL · Completely sold out</dt><dd>{{ sold_count if tracks_nill else 'Not tracked' }}</dd></div>
+</dl>
+<section class="panel stack" aria-labelledby="colour-heading">
+  <h2 id="colour-heading">Entries by colour</h2>
+  {% if not tracks_colour %}<p class="muted">This register has no colour field.</p>
+  {% elif not chart %}<p class="muted">No entries yet.</p>
+  {% else %}
+  <ul class="colour-chart">
+    {% for colour, amount in chart %}
+    <li><span>{{ colour }}</span><meter aria-hidden="true" min="0" max="{{ chart_max }}" value="{{ amount }}"></meter><strong>{{ amount }}</strong></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
 {% elif view=='record' %}
 {% if sold(register,values) %}<p class="sold-label">NILL — Sold out</p>{% endif %}
 {% if row and row.deleted %}<p class="notice">This entry was deleted and can be restored.</p>{% endif %}
@@ -142,7 +164,25 @@
 <form method="post" class="panel stack"{% if not row %} id="new-entry"{% endif %}>
 {{ csrf() }}{% if row %}<input type="hidden" name="version" value="{{ row.version }}">{% endif %}
 {% if not row %}<p class="muted">Press Enter to move to the next field.</p><script defer src="{{ url_for('static',filename='entry.js') }}"></script>{% endif %}
-<div class="field-grid">{% for key,name in columns %}{% set kind=field_type(name) %}<label>{{ labels[key] }}<input name="v{{ key }}" value="{{ request.form.get('v'~key,display(values.get(key))) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='date' %}placeholder="YYYY-MM-DD"{% elif kind=='price' %}inputmode="decimal"{% endif %}></label>{% endfor %}</div>
+<div class="field-grid">
+{% for key,name in columns %}
+  {% set kind=field_type(name) %}
+  {% set existing=display(values.get(key)) %}
+  {% if kind=='date' %}
+  {% set date=calendar_value(values.get(key)) %}
+  <div>
+    <label>{{ labels[key] }}<input type="date" name="v{{ key }}" value="{{ request.form.get('v'~key,date) }}"></label>
+    {% if existing and not date %}
+    <small>Saved value {{ existing }}. Pick a date to replace it.</small>
+    <label class="check"><input type="checkbox" name="clear{{ key }}" value="1" {% if request.form.get('clear'~key) %}checked{% endif %}> Clear saved value</label>
+    {% endif %}
+  </div>
+  {% else %}
+  <label>{{ labels[key] }}{% if kind=='price' %} (excl. GST){% endif %}<input name="v{{ key }}" value="{{ request.form.get('v'~key,existing) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='price' %}inputmode="decimal"{% endif %}{% if colour_options.get(key) %} list="colours-{{ key }}" autocomplete="off"{% endif %}></label>
+  {% if colour_options.get(key) %}<datalist id="colours-{{ key }}">{% for colour in colour_options[key] %}<option value="{{ colour }}"></option>{% endfor %}</datalist>{% endif %}
+  {% endif %}
+{% endfor %}
+</div>
 <div><button type="submit">Save entry</button> <a class="button secondary" href="{{ url_for('entry',register=register,item=row.id) if row else url_for('register_view',register=register) }}">Cancel</a></div>
 </form>
 {% else %}
