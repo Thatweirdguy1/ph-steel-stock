@@ -43,6 +43,7 @@
 </details>
 {% endif %}
 {% if view in ('record','export') %}{{ back() }}{% endif %}
+{% if view=='find_stock' %}<a class="subtle" href="{{ url_for('home') }}">← Home</a>{% endif %}
 {% if view=='coil_history' %}<a class="subtle" href="{{ url_for('entry',register=register,item=item) }}">← Entry details</a>{% endif %}
 {% if view=='summary' %}<a class="subtle" href="{{ url_for('register_view',register=register,**arguments) }}">← {{ register }}</a>{% endif %}
 {% if view in ('audit','field_confirm') %}<a class="subtle" href="{{ url_for('admin') }}">← Master settings</a>{% endif %}
@@ -98,6 +99,7 @@
 </section>
 {% endif %}
 <div class="home-panels">
+  <section class="panel stack"><h2>Find stock for an order</h2><div><a class="button secondary" href="{{ url_for('find_stock') }}">Find matching coils</a></div></section>
   {% if g.role!='View' %}
   <section class="panel stack"><h2>New entry</h2>
     <form class="filter-row" method="get" action="{{ url_for('choose_register') }}">
@@ -108,6 +110,41 @@
   {% endif %}
   <section class="panel stack"><h2>Browse registers</h2><nav class="tools" aria-label="Browse registers">{{ register_links() }}</nav></section>
 </div>
+{% elif view=='find_stock' %}
+<form class="panel stack" method="get">
+  <div class="field-grid">
+    <label>Register<select name="register" required><option value="">Select a register</option>{% for reg in registers %}<option {% if criteria.register==reg %}selected{% endif %}>{{ reg }}</option>{% endfor %}</select></label>
+    <label>Thickness (mm)<input name="thickness" inputmode="decimal" value="{{ criteria.thickness }}" required></label>
+    <label>Width (mm)<input name="width" inputmode="decimal" value="{{ criteria.width }}" required></label>
+    <label>Minimum quantity<input name="quantity" inputmode="decimal" value="{{ criteria.quantity }}" required></label>
+    <label>Colour or code (optional)<input name="colour" value="{{ criteria.colour }}"></label>
+  </div>
+  <p class="muted">Use the selected register’s quantity or weight unit. The minimum applies to each coil.</p>
+  <details {% if criteria.thickness_tolerance or criteria.width_tolerance or criteria.alternate_colours %}open{% endif %}>
+    <summary>Allow substitutes</summary>
+    <div class="field-grid">
+      <label>Thickness tolerance ± mm<input name="thickness_tolerance" inputmode="decimal" value="{{ criteria.thickness_tolerance }}"></label>
+      <label>Width tolerance ± mm<input name="width_tolerance" inputmode="decimal" value="{{ criteria.width_tolerance }}"></label>
+      <label>Alternate colours or codes<input name="alternate_colours" value="{{ criteria.alternate_colours }}" placeholder="Separate with commas"></label>
+    </div>
+  </details>
+  <div><button>Find matching coils</button></div>
+</form>
+{% if searched %}
+<p class="muted">NILL entries are excluded. Confirm the current balance and suitability before promising a coil.</p>
+{% for heading, matches in [('Exact matches', exact), ('Acceptable substitutes', substitutes)] %}
+<section class="panel stack">
+  <h2>{{ heading }} ({{ matches|length }})</h2>
+  {% if matches %}
+  <ul class="home-matches">{% for item, coil, size, amount, colour, code in matches %}
+  <li><a href="{{ url_for('entry',register=criteria.register,item=item) }}">{{ coil or 'No coil number' }} <small>· Entry {{ item }}</small></a>
+    <span>{{ size }}</span><span>{{ quantity_heading }} {{ amount }}</span>
+    {% if colour %}<span>{{ colour }}</span>{% endif %}{% if code %}<span>{{ code }}</span>{% endif %}</li>
+  {% endfor %}</ul>
+  {% else %}<p class="muted">No matching coils.</p>{% endif %}
+</section>
+{% endfor %}
+{% endif %}
 {% elif view=='register' %}
 {% set active_filters=arguments.items()|selectattr('0','match_field')|selectattr('1')|list %}
 <form class="panel filters" method="get">

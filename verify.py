@@ -238,6 +238,17 @@ def run():
         confirm = re.search(rb'name="confirm_duplicate" value="([a-f0-9]+)"', warning.data)[1].decode()
         assert post(create, REGISTER+"/new", v0="00043", v3="250", confirm_duplicate=confirm).status_code == 302
         assert b"2 matching entries" in create.get(REGISTER+"?f0=%3D00043").data
+        assert create.get("/find-stock?register=INVALID").status_code == 400
+        assert post(create,REGISTER+"/new",v0="ORDER-FIT",v2=".50x1220",v3="5",v10="Blue").status_code == 302
+        assert post(create,REGISTER+"/new",v0="ORDER-ALT",v2=".51×1225",v3="6",v10="Graphite").status_code == 302
+        assert post(create,REGISTER+"/new",v0="ORDER-NILL",v2=".50x1220",v3="5",v10="Blue",v15="NILL").status_code == 302
+        order = "/find-stock?register=PPGL%20STOCK&thickness=0.5&width=1220&quantity=5&colour=blue"
+        exact = create.get(order).data
+        assert b"Exact matches (1)" in exact and b"ORDER-FIT" in exact
+        assert b"ORDER-ALT" not in exact and b"ORDER-NILL" not in exact
+        alternate = create.get(order+"&thickness_tolerance=0.01&width_tolerance=5&alternate_colours=Graphite").data
+        assert b"Acceptable substitutes (1)" in alternate and b"ORDER-ALT" in alternate
+        assert b"ORDER-FIT" not in create.get(order.replace("quantity=5","quantity=6")).data
         rate_client = app.test_client()
         for _ in range(10):
             assert rate_client.post("/login",data={"role":"View","password":"bad fixture password"},

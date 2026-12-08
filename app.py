@@ -298,6 +298,67 @@ def choose_register():
     return redirect(url_for("new", register=register))
 
 
+@app.get("/find-stock")
+@require()
+def find_stock():
+    criteria = {key: request.args.get(key, "").strip() for key in (
+        "register", "thickness", "width", "quantity", "colour", "thickness_tolerance",
+        "width_tolerance", "alternate_colours")}
+    register = criteria["register"]
+    exact, substitutes = [], []
+    searched = bool(request.args)
+    message = None
+    quantity_heading = ""
+    if searched:
+        required = [price_decimal(criteria[key]) for key in ("thickness", "width", "quantity")]
+        tolerances = [price_decimal(criteria[key] or "0") for key in ("thickness_tolerance", "width_tolerance")]
+        if register not in LAYOUT:
+            message = "Select a stock register."
+        elif any(value is None or value <= 0 for value in required):
+            message = "Enter a positive thickness, width and minimum quantity."
+        elif any(value is None or value < 0 for value in tolerances):
+            message = "Enter nonnegative tolerances or leave them blank."
+        else:
+            thickness, width, quantity = required
+            thickness_tolerance, width_tolerance = tolerances
+            headings = LAYOUT[register][4]
+            size_key = str(headings.index("SLIT SIZE" if register == "SLIT COIL" else "SIZE"))
+            quantity_key, quantity_heading = next(
+                (str(index), name) for index, name in enumerate(headings)
+                if name in {"QTY.", "TON", "WEIGHT", "WAIGHT"})
+            quantity_heading = "WEIGHT" if quantity_heading == "WAIGHT" else quantity_heading
+            colour_key = str(headings.index("COLOUR")) if "COLOUR" in headings else None
+            code_key = str(headings.index("COLOUR CODE ")) if "COLOUR CODE " in headings else None
+            colour = search_text(criteria["colour"])
+            alternatives = {search_text(value) for value in criteria["alternate_colours"].split(",")} - {""}
+            for row in db().execute("SELECT id,data FROM stock WHERE register=? AND deleted=0 ORDER BY id", (register,)):
+                data = json.loads(row["data"])
+                if sold(register, data):
+                    continue
+                size = display(data.get(size_key)).strip()
+                rank, dimensions = sort_key(size, "size")
+                amount = price_decimal(display(data.get(quantity_key)).strip())
+                if rank != 0 or len(dimensions) != 2 or amount is None or amount < quantity:
+                    continue
+                actual_thickness, actual_width = dimensions
+                if actual_thickness <= 0 or actual_width <= 0:
+                    continue
+                dt, dw = abs(actual_thickness-thickness), abs(actual_width-width)
+                if dt > thickness_tolerance or dw > width_tolerance:
+                    continue
+                recorded_colour = display(data.get(colour_key))
+                recorded_code = display(data.get(code_key))
+                colours = {search_text(recorded_colour), search_text(recorded_code)}
+                same_colour = not colour or colour in colours
+                if not same_colour and not (colours & alternatives):
+                    continue
+                matches = exact if dt == dw == 0 and same_colour else substitutes
+                matches.append((row["id"], display(data.get(str(LAYOUT[register][3]))), size, amount,
+                                recorded_colour, recorded_code))
+    return page("find_stock", "Find stock for an order", criteria=criteria, searched=searched and not message,
+                message=message, exact=exact, substitutes=substitutes, quantity_heading=quantity_heading), 400 if message else 200
+
+
 def query_arguments(columns):
     names = {"q", "status", "sort", "direction"} | {f"f{key}" for key,_ in columns}
     arguments = {key: value.strip() for key,value in request.args.items() if key in names and value.strip()}
