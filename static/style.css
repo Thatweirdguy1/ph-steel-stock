@@ -339,7 +339,7 @@ aside { border-right-color: #ffffff; }
 .home-search input { background: #fffffff5; }
 .home-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: 1rem; }
 .home-panels h2, .home-matches { margin: 0; }
-.home-panels nav a { padding: .55rem .7rem; border: 1px solid var(--sky-line); border-radius: .55rem; background: var(--sky-soft); }
+.home-panels nav a { padding: .55rem .7rem; border: 1px solid var(--sky-line); border-radius: .55rem; background: var(--sky-soft); text-decoration: none; }
 .home-matches { padding: 0; list-style: none; }
 .home-matches li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1rem; padding: .85rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 aside {
