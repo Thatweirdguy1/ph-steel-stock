@@ -72,7 +72,7 @@ def run():
         assert b"valid date" in post(edit,REGISTER+"/new",**{f"v{day}":"2026-02-30"}).data
         assert b"decimal number" in post(edit,REGISTER+"/new",**{f"v{price}":"1e99"}).data
         assert view.get("/admin").status_code == view.get("/import").status_code == 403
-        assert post(create,REGISTER+"/new",v0="00042",v1="2026-02-10",v3="2",v4="=2+3",v10="Graphite Gray",v15="NILL").status_code == 302
+        assert post(create,REGISTER+"/new",v0="00042",v1="2026-02-10",v2="0.5x1220",v3="2",v4="=2+3",v10="Graphite Gray",v15="NILL").status_code == 302
         assert post(create,REGISTER+"/new",v0="00043",v1="2026-12-01",v3="10",v4="=2+4",v10="Graphite",v15="nill").status_code == 302
         assert post(create,REGISTER+"/new",v0="00044",v1="2026-01-01",v3="1",v14="2026-01-02").status_code == 302
         summary = view.get(REGISTER+"/summary?status=unmarked").data
@@ -80,7 +80,10 @@ def run():
         assert b"NILL \xc2\xb7 Completely sold out</dt><dd>2</dd>" in summary
         assert all(colour in summary for colour in (b"Graphite Gray", b"Graphite", b"Unspecified"))
         colour_form = edit.get(REGISTER+"/new").data
-        assert b'list="colours-10"' in colour_form
+        assert b'list="suggestions-10"' in colour_form
+        assert b'list="suggestions-2"' in colour_form
+        assert b'<option value="0.5x1220"></option>' in colour_form
+        assert b'id="suggestions-0"' not in colour_form
         assert b'<option value="Graphite Gray"></option>' in colour_form
         assert b'<option value="Graphite"></option>' in colour_form
         assert b"Not tracked" in view.get("/register/SLIT%20COIL/summary").data

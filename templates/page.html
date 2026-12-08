@@ -178,8 +178,8 @@
     {% endif %}
   </div>
   {% else %}
-  <label>{{ labels[key] }}{% if kind=='price' %} (excl. GST){% endif %}<input name="v{{ key }}" value="{{ request.form.get('v'~key,existing) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='price' %}inputmode="decimal"{% endif %}{% if colour_options.get(key) %} list="colours-{{ key }}" autocomplete="off"{% endif %}></label>
-  {% if colour_options.get(key) %}<datalist id="colours-{{ key }}">{% for colour in colour_options[key] %}<option value="{{ colour }}"></option>{% endfor %}</datalist>{% endif %}
+  <label>{{ labels[key] }}{% if kind=='price' %} (excl. GST){% endif %}<input name="v{{ key }}" value="{{ request.form.get('v'~key,existing) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='price' %}inputmode="decimal"{% endif %}{% if entry_options.get(key) %} list="suggestions-{{ key }}" autocomplete="off"{% endif %}></label>
+  {% if entry_options.get(key) %}<datalist id="suggestions-{{ key }}">{% for option in entry_options[key] %}<option value="{{ option }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
 {% endfor %}
 </div>

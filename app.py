@@ -26,6 +26,11 @@ app.config.update(DB=os.getenv("PH_DB") or str(Path(app.instance_path) / "stock.
 app.jinja_env.tests["match_field"] = lambda key: key.startswith("f") and key[1:].removeprefix("c").isdigit()
 ROLES = ("Master", "View", "Create", "Edit")
 SESSION_AGE = 8*60*60
+SUGGESTED_FIELDS = {
+    "SIZE", "SLIT SIZE", "COLOUR", "COLOUR CODE", "RMP/SMP", "GARD FILM",
+    "GAURD FILM", "MPA", "GSM", "COTTING", "GL", "ITEM", "PPGL/PPGI",
+    "COIL TYPE", "PARTY NAME", "PARTY NAME/ HOLD", "COMPNAY NAME", "COMPANY NAME",
+}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS roles (name TEXT PRIMARY KEY, password TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, role TEXT NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -182,7 +187,7 @@ def error(err):
 
 def page(view, title, **values):
     if view == "record" and values["editing"]:
-        values["colour_options"] = colour_options(values["register"], values["columns"])
+        values["entry_options"] = entry_options(values["register"], values["columns"])
     return render_template("page.html", view=view, title=title, roles=ROLES, registers=LAYOUT,
                            display=display, sold=sold, field_type=field_type, bill_field=bill_field,
                            calendar_value=calendar_value, **values)
@@ -279,14 +284,15 @@ def search_text(value):
     return " ".join(unicodedata.normalize("NFKC", display(value)).casefold().split())
 
 
-def colour_options(register, columns):
-    colour_keys = [key for key, name in columns if name.strip().upper() == "COLOUR"]
-    if not colour_keys:
+def entry_options(register, columns):
+    keys = [key for key, name in columns
+            if name.strip().upper() in SUGGESTED_FIELDS or bill_field(name) == "Client Name"]
+    if not keys:
         return {}
-    options = {key: {} for key in colour_keys}
+    options = {key: {} for key in keys}
     for row in db().execute("SELECT data FROM stock WHERE register=? AND deleted=0 ORDER BY id", (register,)):
         data = json.loads(row["data"])
-        for key in colour_keys:
+        for key in keys:
             value = " ".join(display(data.get(key)).split())
             if value:
                 options[key].setdefault(search_text(value), value)

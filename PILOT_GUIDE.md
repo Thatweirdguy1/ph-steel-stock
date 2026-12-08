@@ -17,7 +17,7 @@ Choose **Stock summary** to see totals for the entire register, including sold-o
 
 With Create, Edit or Master, choose **New entry**, fill any fields you have and choose **Save entry**. All business fields are optional. You can save a partial or entirely blank entry. A saved entry without a coil number opens from **No coil number**. In the isolated pilot, use only synthetic entries and bill values.
 
-Use the calendar control on date fields to pick a date. Start typing in **Colour** to see suggestions from that register, or type a new colour. Both sale and purchase bill prices exclude GST.
+Use the calendar control on date fields to pick a date. Start typing in repeat-use fields such as **Colour**, **Size** and **Party Name** to see suggestions from that register. You can also type a new value. Both sale and purchase bill prices exclude GST.
 
 With Edit or Master, open a saved entry, choose **Edit entry**, update the fields you are permitted to change and save. Leave real bill prices blank until the owner agrees how each price should be recorded.
 
