@@ -1,6 +1,7 @@
 from datetime import datetime
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -63,7 +64,7 @@ def run():
             assert view.get(f"/register/{register}/summary").status_code == 200
         form = create.get(REGISTER+"/new").data
         assert b'type="date" name="v1"' in form and f'type="date" name="v{day}"'.encode() in form
-        assert b"(excl. GST)" in form
+        assert b"(INR, excl. GST)" in form
         legacy_form = edit.get("/register/GL/entry/99?edit=1").data
         assert b'Clear saved value' in legacy_form and b'Saved value legacy date' in legacy_form
         assert view.get(REGISTER+"/new").status_code == 403
@@ -76,6 +77,10 @@ def run():
         assert post(create,REGISTER+"/new",v0="00043",v1="2026-12-01",v3="10",v4="=2+4",v10="Graphite",v15="nill").status_code == 302
         assert post(create,REGISTER+"/new",v0="00044",v1="2026-01-01",v3="1",v14="2026-01-02").status_code == 302
         summary = view.get(REGISTER+"/summary?status=unmarked").data
+        assert b"Total quantity</dt><dd>1</dd>" in summary
+        assert b"NILL \xc2\xb7 Completely sold out</dt><dd>0</dd>" in summary
+        assert b"Graphite" not in summary and b"Show entire register" in summary
+        summary = view.get(REGISTER+"/summary?status=unmarked&scope=full").data
         assert b"Total quantity</dt><dd>13</dd>" in summary
         assert b"NILL \xc2\xb7 Completely sold out</dt><dd>2</dd>" in summary
         assert all(colour in summary for colour in (b"Graphite Gray", b"Graphite", b"Unspecified"))
@@ -87,6 +92,10 @@ def run():
         assert b'<option value="Graphite Gray"></option>' in colour_form
         assert b'<option value="Graphite"></option>' in colour_form
         assert b"Not tracked" in view.get("/register/SLIT%20COIL/summary").data
+        filtered_register = view.get(REGISTER+"?f10=Graphite&status=sold").data
+        assert b"/summary?f10=Graphite&amp;status=sold" in filtered_register
+        combined = view.get(REGISTER+"/summary?f10=%3DGraphite&status=sold&page=2").data
+        assert b"Total quantity</dt><dd>10</dd>" in combined
         assert b"1 matching entry" in view.get(REGISTER+"?q=00042&f3=2&status=sold").data
         assert b"1 matching entry" in view.get(REGISTER+"?status=unmarked").data
         assert b"NILL" in view.get(REGISTER+"?status=sold").data
@@ -203,6 +212,17 @@ def run():
         assert post(master,"/import",**payload).status_code == 409
         with app.app_context():
             assert db().execute("SELECT count(*) FROM stock WHERE source_row IS NOT NULL").fetchone()[0] == 2136
+        warning = post(create, REGISTER+"/new", v0=" 00043 ", v3="250")
+        assert warning.status_code == 409
+        assert b"Coil number already exists" in warning.data
+        assert b"Open coil 00043 (entry 101)" in warning.data and b"edit=1" not in warning.data
+        assert b'value="250"' in warning.data
+        assert b"1 matching entry" in create.get(REGISTER+"?f0=%3D00043").data
+        edit_warning = post(edit, REGISTER+"/entry/102", version="1", v0="00043")
+        assert edit_warning.status_code == 409 and b"edit=1" in edit_warning.data
+        confirm = re.search(rb'name="confirm_duplicate" value="([a-f0-9]+)"', warning.data)[1].decode()
+        assert post(create, REGISTER+"/new", v0="00043", v3="250", confirm_duplicate=confirm).status_code == 302
+        assert b"2 matching entries" in create.get(REGISTER+"?f0=%3D00043").data
         rate_client = app.test_client()
         for _ in range(10):
             assert rate_client.post("/login",data={"role":"View","password":"bad fixture password"},

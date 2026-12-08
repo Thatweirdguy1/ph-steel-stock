@@ -11,15 +11,15 @@ For rehearsal, use the pilot address your owner provides. On the host computer t
 3. Click a column heading to sort, then click again to reverse it. You can also use **Sort by**, **Direction** and **Apply**.
 4. **NILL** means completely sold out, with nothing remaining. An unmarked entry has no NILL mark. Confirm availability before promising any stock.
 
-Choose **Stock summary** to see totals for the entire register, including sold-out entries. The summary shows weight, tonnage or quantity according to the register, plus a colour chart and NILL count where the register tracks those values.
+Choose **Stock summary** to see totals for the current search and filters across all result pages. Use **Show entire register** to include every non-deleted entry. The summary shows weight, tonnage or quantity, plus a colour chart and NILL count where tracked.
 
 ## Save and edit stock
 
 With Create, Edit or Master, choose **New entry**, fill any fields you have and choose **Save entry**. All business fields are optional. You can save a partial or entirely blank entry. A saved entry without a coil number opens from **No coil number**. In the isolated pilot, use only synthetic entries and bill values.
 
-Use the calendar control on date fields to pick a date. Start typing in repeat-use fields such as **Colour**, **Size** and **Party Name** to see suggestions from that register. You can also type a new value. Both sale and purchase bill prices exclude GST.
+Use the calendar control on date fields to pick a date. Start typing in repeat-use fields such as **Colour**, **Size** and **Party Name** to see suggestions from that register. You can also type a new value. Sale and purchase bill prices are rough estimates in INR excluding GST.
 
-With Edit or Master, open a saved entry, choose **Edit entry**, update the fields you are permitted to change and save. Leave real bill prices blank until the owner agrees how each price should be recorded.
+With Edit or Master, open a saved entry, choose **Edit entry**, update the fields you are permitted to change and save. If a coil number is already in the register, you can open each match in a new tab. Edit and Master can also open the edit form. Choose **Save anyway** only for an intentional duplicate.
 
 ## Export and sign out
 

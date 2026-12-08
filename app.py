@@ -388,7 +388,12 @@ def export_view(register):
 @app.get("/register/<register>/summary")
 @require()
 def register_summary(register):
-    fields(register)
+    columns = fields(register)
+    arguments = query_arguments(columns)
+    has_filters = any(key == "q" or key.startswith("f") or
+                      (key == "status" and value in {"sold", "unmarked"})
+                      for key, value in arguments.items())
+    filtered = has_filters and request.args.get("scope") != "full"
     _, _, status_index, _, headings = LAYOUT[register]
     quantity_index, quantity_label = next(
         (str(index), name) for index, name in enumerate(headings)
@@ -399,8 +404,7 @@ def register_summary(register):
     colour_labels = {}
     total = Decimal(0)
     count = sold_count = missing_quantity = 0
-    for row in db().execute("SELECT data FROM stock WHERE register=? AND deleted=0 ORDER BY id", (register,)):
-        data = json.loads(row["data"])
+    for _, data in selection(register, columns, full=not filtered):
         count += 1
         sold_count += sold(register, data)
         value = data.get(quantity_index)
@@ -416,6 +420,7 @@ def register_summary(register):
             colours[key] += 1
     chart = [(colour_labels[key], colours[key]) for key in sorted(colours, key=lambda key: (-colours[key], not key, key))]
     return page("summary", f"{register} summary", register=register, count=count, sold_count=sold_count,
+                arguments=arguments, has_filters=has_filters, filtered=filtered,
                 tracks_nill=status_index is not None, tracks_colour=colour_index is not None,
                 quantity_label={"QTY.": "Total quantity", "TON": "Total tonnage"}.get(quantity_label, "Total weight"),
                 total=format(total.normalize(), "f"), missing_quantity=missing_quantity, chart=chart,
@@ -464,6 +469,24 @@ def read_record(columns, original):
     return values
 
 
+def duplicate_warning(register, columns, values, row=None, before=None):
+    coil_key = str(LAYOUT[register][3])
+    coil = search_text(values.get(coil_key))
+    if not coil or (before is not None and coil == search_text(before.get(coil_key))):
+        return None
+    matches = [(candidate["id"], display(data.get(coil_key))) for candidate in db().execute(
+        "SELECT id,data FROM stock WHERE register=? AND deleted=0 ORDER BY id", (register,))
+        if search_text((data := json.loads(candidate["data"])).get(coil_key)) == coil]
+    if not matches:
+        return None
+    confirmation = digest(encode([coil, matches]))
+    if request.form.get("confirm_duplicate") == confirmation:
+        return None
+    return page("record", f"Entry {row['id']}" if row else "New entry",
+                register=register, columns=columns, labels=labels(columns), values=before or {},
+                row=row, editing=True, coil_matches=matches, confirm_duplicate=confirmation), 409
+
+
 @app.route("/register/<register>/new",methods=["GET","POST"])
 @require("Master","Create","Edit")
 def new(register):
@@ -475,6 +498,8 @@ def new(register):
             return page("record","New entry",register=register,columns=columns,labels=labels(columns),values={},editing=True,message=str(exc)),400
         with db():
             begin_mutation()
+            if warning := duplicate_warning(register, columns, values):
+                return warning
             cursor = db().execute("INSERT INTO stock(register,data) VALUES (?,?)",(register,encode(values)))
             audit("Create",cursor.lastrowid,after=values)
         return redirect(url_for("entry",register=register,item=cursor.lastrowid))
@@ -500,6 +525,8 @@ def entry(register,item):
             except ValueError as exc:
                 return page("record",f"Entry {item}",register=register,columns=columns,labels=labels(columns),
                             row=row,values=before,editing=True,message=str(exc)),400
+            if warning := duplicate_warning(register, columns, after, row, before):
+                return warning
             db().execute("UPDATE stock SET data=?, version=version+1 WHERE id=?",(encode(after),item))
             audit("Edit",item,before,after)
         return redirect(url_for("entry",register=register,item=item))

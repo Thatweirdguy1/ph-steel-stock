@@ -39,7 +39,8 @@
   <nav aria-label="Stock registers">{{ register_links() }}</nav>
 </details>
 {% endif %}
-{% if view in ('record','export','summary') %}{{ back() }}{% endif %}
+{% if view in ('record','export') %}{{ back() }}{% endif %}
+{% if view=='summary' %}<a class="subtle" href="{{ url_for('register_view',register=register,**arguments) }}">← {{ register }}</a>{% endif %}
 {% if view in ('audit','field_confirm') %}<a class="subtle" href="{{ url_for('admin') }}">← Master settings</a>{% endif %}
 <div class="heading{% if view=='register' %} register-hero{% endif %}">
 {% if view=='register' %}
@@ -49,7 +50,7 @@
 <h1>{{ title }}</h1>
 {% if view=='register' %}
 <div class="tools">
-  <a class="button secondary" href="{{ url_for('register_summary',register=register) }}">Stock summary</a>
+  <a class="button secondary" href="{{ url_for('register_summary',register=register,**arguments) }}">Stock summary</a>
   <a class="button secondary" href="{{ url_for('export_view',register=register,**arguments) }}">Export Excel</a>
   {% if g.role!='View' %}<a class="button" href="{{ url_for('new',register=register) }}">New entry</a>{% endif %}
 </div>
@@ -137,7 +138,10 @@
 {% if pages>1 %}<nav class="pager" aria-label="Register pages">{% if current>1 %}<a href="{{ url_for('register_view',register=register,page=current-1,**arguments) }}">Previous</a>{% endif %}<span>Page {{ current }} of {{ pages }}</span>{% if current<pages %}<a href="{{ url_for('register_view',register=register,page=current+1,**arguments) }}">Next</a>{% endif %}</nav>{% endif %}
 </section>
 {% elif view=='summary' %}
-<p class="muted">Entire register. Totals include sold-out entries and exclude deleted entries.</p>
+<div class="tools">
+  <p class="muted">{{ 'Current search and filters' if filtered else 'Entire register' }}. Totals cover all matching pages and exclude deleted entries.</p>
+  {% if has_filters %}<a class="button secondary" href="{{ url_for('register_summary',register=register,scope='full' if filtered else 'filtered',**arguments) }}">{{ 'Show entire register' if filtered else 'Show filtered totals' }}</a>{% endif %}
+</div>
 <dl class="details-grid summary-metrics">
   <div class="panel"><dt>Entries</dt><dd>{{ count }}</dd></div>
   <div class="panel"><dt>{{ quantity_label }}</dt><dd>{{ total }}</dd>
@@ -163,6 +167,18 @@
 {% if editing %}
 <form method="post" class="panel stack"{% if not row %} id="new-entry"{% endif %}>
 {{ csrf() }}{% if row %}<input type="hidden" name="version" value="{{ row.version }}">{% endif %}
+{% if coil_matches %}
+<section class="notice" aria-labelledby="duplicate-title">
+  <h2 id="duplicate-title">Coil number already exists</h2>
+  <p>Review the matching entries in a new tab. If this duplicate is intentional, choose Save anyway.</p>
+  <ul>
+    {% for item, coil in coil_matches %}
+    <li><a href="{{ url_for('entry',register=register,item=item) }}" target="_blank" rel="noopener">Open coil {{ coil }} (entry {{ item }})</a>
+    {% if g.role in ('Master','Edit') %} · <a href="{{ url_for('entry',register=register,item=item,edit=1) }}" target="_blank" rel="noopener">Edit entry {{ item }}</a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% if not row %}<p class="muted">Press Enter to move to the next field.</p><script defer src="{{ url_for('static',filename='entry.js') }}"></script>{% endif %}
 <div class="field-grid">
 {% for key,name in columns %}
@@ -178,12 +194,12 @@
     {% endif %}
   </div>
   {% else %}
-  <label>{{ labels[key] }}{% if kind=='price' %} (excl. GST){% endif %}<input name="v{{ key }}" value="{{ request.form.get('v'~key,existing) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='price' %}inputmode="decimal"{% endif %}{% if entry_options.get(key) %} list="suggestions-{{ key }}" autocomplete="off"{% endif %}></label>
+  <label>{{ labels[key] }}{% if kind=='price' %} (INR, excl. GST){% endif %}<input name="v{{ key }}" value="{{ request.form.get('v'~key,existing) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='price' %}inputmode="decimal"{% endif %}{% if entry_options.get(key) %} list="suggestions-{{ key }}" autocomplete="off"{% endif %}></label>
   {% if entry_options.get(key) %}<datalist id="suggestions-{{ key }}">{% for option in entry_options[key] %}<option value="{{ option }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
 {% endfor %}
 </div>
-<div><button type="submit">Save entry</button> <a class="button secondary" href="{{ url_for('entry',register=register,item=row.id) if row else url_for('register_view',register=register) }}">Cancel</a></div>
+<div><button type="submit">Save entry</button> {% if confirm_duplicate %}<button type="submit" class="secondary" name="confirm_duplicate" value="{{ confirm_duplicate }}">Save anyway</button> {% endif %}<a class="button secondary" href="{{ url_for('entry',register=register,item=row.id) if row else url_for('register_view',register=register) }}">Cancel</a></div>
 </form>
 {% else %}
 <dl class="panel details-grid">{% for key,name in columns %}<div><dt>{{ labels[key] }}</dt><dd>{{ display(values.get(key)) or '—' }}</dd></div>{% endfor %}</dl>
