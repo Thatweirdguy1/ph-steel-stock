@@ -508,7 +508,7 @@ def register_summary(register):
             colours[key] += 1
     chart = [(colour_labels[key], colours[key]) for key in sorted(colours, key=lambda key: (-colours[key], not key, key))]
     return page("summary", f"{register} summary", register=register, count=count, sold_count=sold_count,
-                arguments=arguments, has_filters=has_filters, filtered=filtered,
+                arguments=arguments, columns=columns, labels=labels(columns), has_filters=has_filters, filtered=filtered,
                 tracks_nill=status_index is not None, tracks_colour=colour_index is not None,
                 quantity_label={"QTY.": "Total quantity", "TON": "Total tonnage"}.get(quantity_label, "Total weight"),
                 total=format(total.normalize(), "f"), missing_quantity=missing_quantity, chart=chart,

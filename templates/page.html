@@ -11,6 +11,19 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ g.session.csrf }}">{% endmacro %}
+{% macro filter_search(arguments, tracks_nill=true) %}
+  <label class="grow">Search all fields<input name="q" type="search" value="{{ arguments.get('q','') }}" placeholder="Coil number, batch code, size…"></label>
+  {% if tracks_nill %}<label>Stock status<select name="status"><option value="">All entries</option><option value="sold" {% if arguments.get('status')=='sold' %}selected{% endif %}>NILL — Sold out</option><option value="unmarked" {% if arguments.get('status')=='unmarked' %}selected{% endif %}>Not marked NILL</option></select></label>{% endif %}
+{% endmacro %}
+{% macro field_filters(arguments, columns, labels, phone_only=false) %}
+  {% set count=arguments.items()|selectattr('0','match_field')|selectattr('1')|list|length %}
+  <details {% if phone_only %}class="phone-filters"{% endif %} {% if count %}open{% endif %}>
+    <summary>Field filters{% if count %} ({{ count }}){% endif %}</summary>
+    <p class="muted">Search within a field. Start with = for an exact match.</p>
+    <div class="field-grid">{% for key,name in columns %}<label>{{ labels[key] }}<input name="f{{ key }}" value="{{ arguments.get('f'~key,'') }}" type="search"></label>{% endfor %}</div>
+    <button class="secondary">Apply filters</button>
+  </details>
+{% endmacro %}
 {% macro back() %}<a class="subtle" href="{{ url_for('register_view',register=register) }}">← {{ register }}</a>{% endmacro %}
 {% macro register_links() %}{% for reg in registers %}<a href="{{ url_for('register_view',register=reg) }}" {% if register==reg %}aria-current="page"{% endif %}>{{ reg }}</a>{% endfor %}{% endmacro %}
 <header class="top">
@@ -146,21 +159,14 @@
 {% endfor %}
 {% endif %}
 {% elif view=='register' %}
-{% set active_filters=arguments.items()|selectattr('0','match_field')|selectattr('1')|list %}
 <form class="panel filters" method="get">
   <div class="filter-row">
-  <label class="grow">Search all fields<input name="q" type="search" value="{{ arguments.get('q','') }}" placeholder="Coil number, batch code, size…"></label>
-  <label>Stock status<select name="status"><option value="">All entries</option><option value="sold" {% if arguments.get('status')=='sold' %}selected{% endif %}>NILL — Sold out</option><option value="unmarked" {% if arguments.get('status')=='unmarked' %}selected{% endif %}>Not marked NILL</option></select></label>
+  {{ filter_search(arguments) }}
   <label>Sort by<select name="sort"><option value="">Entry order</option>{% for key,name in columns %}<option value="{{ key }}" {% if arguments.get('sort')==key %}selected{% endif %}>{{ labels[key] }}</option>{% endfor %}</select></label>
   <label>Direction<select name="direction"><option value="asc">Ascending</option><option value="desc" {% if arguments.get('direction')=='desc' %}selected{% endif %}>Descending</option></select></label>
   <button>Apply</button>
   </div>
-  <details class="phone-filters" {% if active_filters %}open{% endif %}>
-    <summary>Field filters{% if active_filters %} ({{ active_filters|length }}){% endif %}</summary>
-    <p class="muted">Search within a field. Start with = for an exact match.</p>
-    <div class="field-grid">{% for key,name in columns %}<label>{{ labels[key] }}<input name="f{{ key }}" value="{{ arguments.get('f'~key,'') }}" type="search"></label>{% endfor %}</div>
-    <button class="secondary">Apply filters</button>
-  </details>
+  {{ field_filters(arguments, columns, labels, phone_only=true) }}
 </form>
 <section class="register-glass" aria-label="Register results">
 <div class="results">
@@ -211,6 +217,15 @@
 {% if pages>1 %}<nav class="pager" aria-label="Register pages">{% if current>1 %}<a href="{{ url_for('register_view',register=register,page=current-1,**arguments) }}">Previous</a>{% endif %}<span>Page {{ current }} of {{ pages }}</span>{% if current<pages %}<a href="{{ url_for('register_view',register=register,page=current+1,**arguments) }}">Next</a>{% endif %}</nav>{% endif %}
 </section>
 {% elif view=='summary' %}
+<form class="panel filters" method="get" action="{{ url_for('register_summary',register=register) }}">
+  {% for name in ('sort','direction') if arguments.get(name) %}<input type="hidden" name="{{ name }}" value="{{ arguments[name] }}">{% endfor %}
+  <div class="filter-row">
+    {{ filter_search(arguments, tracks_nill) }}
+    <button>Apply</button>
+    {% if has_filters %}<a class="button secondary" href="{{ url_for('register_summary',register=register) }}">Clear filters</a>{% endif %}
+  </div>
+  {{ field_filters(arguments, columns, labels) }}
+</form>
 <div class="tools">
   <p class="muted">{{ 'Current search and filters' if filtered else 'Entire register' }}. Totals cover all matching pages and exclude deleted entries.</p>
   {% if has_filters %}<a class="button secondary" href="{{ url_for('register_summary',register=register,scope='full' if filtered else 'filtered',**arguments) }}">{{ 'Show entire register' if filtered else 'Show filtered totals' }}</a>{% endif %}
@@ -225,7 +240,7 @@
 <section class="panel stack" aria-labelledby="colour-heading">
   <h2 id="colour-heading">Entries by colour</h2>
   {% if not tracks_colour %}<p class="muted">This register has no colour field.</p>
-  {% elif not chart %}<p class="muted">No entries yet.</p>
+  {% elif not chart %}<p class="muted">{{ 'No matching entries.' if filtered else 'No entries yet.' }}</p>
   {% else %}
   <ul class="colour-chart">
     {% for colour, amount in chart %}

@@ -102,6 +102,10 @@ def run():
         assert b"/summary?f10=Graphite&amp;status=sold" in filtered_register
         combined = view.get(REGISTER+"/summary?f10=%3DGraphite&status=sold&page=2").data
         assert b"Total quantity</dt><dd>10</dd>" in combined
+        assert b'Field filters (1)' in combined and b'name="f10" value="=Graphite"' in combined
+        assert b'value="sold" selected' in combined and b'Clear filters' in combined
+        assert b'name="q" type="search" value=""' in combined
+        assert b"Total quantity</dt><dd>2</dd>" in view.get(REGISTER+"/summary?q=00042&status=sold").data
         assert b"1 matching entry" in view.get(REGISTER+"?q=00042&f3=2&status=sold").data
         assert b"1 matching entry" in view.get(REGISTER+"?status=unmarked").data
         assert b"NILL" in view.get(REGISTER+"?status=sold").data
