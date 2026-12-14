@@ -261,10 +261,14 @@ def run():
         assert post(edit,hold,version="1",action="hold",customer="Fixture Customer",quantity="2").status_code == 302
         assert b'class="held"' in edit.get(REGISTER+"?q=HOLD-FIXTURE").data
         header = edit.get(REGISTER).data.split(b"<thead>", 1)[1].split(b"</thead>", 1)[0]
-        ordered = (b"Sort COIL NO.", b"Sort Purchase Bill Number", b"Sort Purchase Bill Date",
-                   b"Sort Purchase Bill Price", b"Sort SIZE", b"Sort Client Name",
+        ordered = (b"Sort COIL NO.", b"Sort IN DATE", b"Sort SIZE", b"Sort NILL DATE/",
+                   b"Sort Purchase Bill Number", b"Sort Purchase Bill Date",
+                   b"Sort Purchase Bill Price", b"Sort Client Name",
                    b"Sort Sale Bill Number", b"Sort Sale Bill Date", b"Sort Sale Bill Price")
         assert [header.index(label) for label in ordered] == sorted(header.index(label) for label in ordered)
+        for register, prior in (("GL", b"Sort OUT DATE"), ("SLIT COIL", b"Sort GSM")):
+            header = edit.get(f"/register/{register}").data.split(b"<thead>", 1)[1].split(b"</thead>", 1)[0]
+            assert header.index(prior) < header.index(b"Sort Purchase Bill Number") < header.index(b"Sort Sale Bill Date")
         assert post(edit,hold,version="1",action="complete").status_code == 409
         assert post(edit,held_entry,version="2",v3="1").status_code == 409
         assert post(edit,hold,version="2",action="cancel").status_code == 302
