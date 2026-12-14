@@ -461,10 +461,9 @@ def register_view(register):
     sales = sorted((column for column in columns if (bill_field(column[1]) or "") in BILL_FIELDS[:4]),
                    key=lambda column: bill_order[bill_field(column[1])])
     stock_columns = [(key, name) for key, name in columns if key != coil_key and not bill_field(name)]
-    end_dates = {"PPGL STOCK": "NILL DATE/", "GL": "OUT DATE", "GP COIL": "OUT DATE",
-                 "E PACK RETURN": "DATE", "CR COIL": "CUTTING DATE"}
+    in_date = "DATE" if register in {"GL", "CR COIL"} else "IN DATE"
     split = next((index + 1 for index, (key, name) in enumerate(stock_columns)
-                  if key.isdigit() and name == end_dates.get(register)), len(stock_columns))
+                  if key.isdigit() and name == in_date), len(stock_columns))
     table_columns = [column for column in columns if column[0] == coil_key] + (
         stock_columns[:split] + purchase + stock_columns[split:] + sales)
     return page("register",register,register=register,columns=table_columns,labels=field_labels,rows=rows[(current-1)*50:current*50],held=held,
