@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS fields (id INTEGER PRIMARY KEY, register TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS imports (hash TEXT PRIMARY KEY, report TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS previews (session TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS stock_holds (
+ item INTEGER PRIMARY KEY REFERENCES stock(id), customer TEXT NOT NULL, quantity TEXT NOT NULL
+);
 """
 
 
@@ -308,7 +311,6 @@ def find_stock():
     exact, substitutes = [], []
     searched = bool(request.args)
     message = None
-    quantity_heading = ""
     if searched:
         required = [price_decimal(criteria[key]) for key in ("thickness", "width", "quantity")]
         tolerances = [price_decimal(criteria[key] or "0") for key in ("thickness_tolerance", "width_tolerance")]
@@ -323,21 +325,19 @@ def find_stock():
             thickness_tolerance, width_tolerance = tolerances
             headings = LAYOUT[register][4]
             size_key = str(headings.index("SLIT SIZE" if register == "SLIT COIL" else "SIZE"))
-            quantity_key, quantity_heading = next(
-                (str(index), name) for index, name in enumerate(headings)
-                if name in {"QTY.", "TON", "WEIGHT", "WAIGHT"})
-            quantity_heading = "WEIGHT" if quantity_heading == "WAIGHT" else quantity_heading
             colour_key = str(headings.index("COLOUR")) if "COLOUR" in headings else None
             code_key = str(headings.index("COLOUR CODE ")) if "COLOUR CODE " in headings else None
             colour = search_text(criteria["colour"])
             alternatives = {search_text(value) for value in criteria["alternate_colours"].split(",")} - {""}
-            for row in db().execute("SELECT id,data FROM stock WHERE register=? AND deleted=0 ORDER BY id", (register,)):
+            for row in db().execute("""SELECT id,data FROM stock WHERE register=? AND deleted=0
+                                       AND id NOT IN (SELECT item FROM stock_holds) ORDER BY id""", (register,)):
                 data = json.loads(row["data"])
                 if sold(register, data):
                     continue
                 size = display(data.get(size_key)).strip()
                 rank, dimensions = sort_key(size, "size")
-                amount = price_decimal(display(data.get(quantity_key)).strip())
+                available_key, amount_heading = hold_quantity_field(register, data)
+                amount = price_decimal(display(data.get(available_key)).strip())
                 if rank != 0 or len(dimensions) != 2 or amount is None or amount < quantity:
                     continue
                 actual_thickness, actual_width = dimensions
@@ -353,10 +353,10 @@ def find_stock():
                 if not same_colour and not (colours & alternatives):
                     continue
                 matches = exact if dt == dw == 0 and same_colour else substitutes
-                matches.append((row["id"], display(data.get(str(LAYOUT[register][3]))), size, amount,
+                matches.append((row["id"], display(data.get(str(LAYOUT[register][3]))), size, amount, amount_heading,
                                 recorded_colour, recorded_code))
     return page("find_stock", "Find stock for an order", criteria=criteria, searched=searched and not message,
-                message=message, exact=exact, substitutes=substitutes, quantity_heading=quantity_heading), 400 if message else 200
+                message=message, exact=exact, substitutes=substitutes), 400 if message else 200
 
 
 def query_arguments(columns):
@@ -452,7 +452,9 @@ def register_view(register):
     active = [(key, label, {"sold":"NILL — Sold out", "unmarked":"Not marked NILL"}.get(arguments[key], arguments[key])
                if key=="status" else arguments[key], {k:v for k,v in arguments.items() if k!=key})
               for key,label in filter_labels.items() if key in arguments]
-    return page("register",register,register=register,columns=columns,labels=labels(columns),rows=rows[(current-1)*50:current*50],
+    held = {row["item"] for row in db().execute(
+        "SELECT item FROM stock_holds JOIN stock ON stock.id=item WHERE register=?", (register,))}
+    return page("register",register,register=register,columns=columns,labels=field_labels,rows=rows[(current-1)*50:current*50],held=held,
                 count=len(rows),current=current,pages=pages,arguments=arguments,active=active)
 
 
@@ -482,7 +484,7 @@ def register_summary(register):
                       (key == "status" and value in {"sold", "unmarked"})
                       for key, value in arguments.items())
     filtered = has_filters and request.args.get("scope") != "full"
-    _, _, status_index, _, headings = LAYOUT[register]
+    headings = LAYOUT[register][4]
     quantity_index, quantity_label = next(
         (str(index), name) for index, name in enumerate(headings)
         if name in {"QTY.", "TON", "WEIGHT", "WAIGHT"}
@@ -509,7 +511,7 @@ def register_summary(register):
     chart = [(colour_labels[key], colours[key]) for key in sorted(colours, key=lambda key: (-colours[key], not key, key))]
     return page("summary", f"{register} summary", register=register, count=count, sold_count=sold_count,
                 arguments=arguments, columns=columns, labels=labels(columns), has_filters=has_filters, filtered=filtered,
-                tracks_nill=status_index is not None, tracks_colour=colour_index is not None,
+                tracks_nill=True, tracks_colour=colour_index is not None,
                 quantity_label={"QTY.": "Total quantity", "TON": "Total tonnage"}.get(quantity_label, "Total weight"),
                 total=format(total.normalize(), "f"), missing_quantity=missing_quantity, chart=chart,
                 chart_max=max(colours.values(), default=1))
@@ -533,7 +535,8 @@ def coil_history(register, item):
     events = []
     for event in db().execute(
         """SELECT time,role,action,before,after FROM audit
-           WHERE target=? AND action IN ('Create','Import entry','Edit','Delete','Restore')
+           WHERE target=? AND action IN ('Create','Import entry','Edit','Delete','Restore',
+                                         'Hold stock','Cancel hold','Complete hold')
            ORDER BY id DESC""", (str(item),)
     ):
         changes = []
@@ -544,6 +547,66 @@ def coil_history(register, item):
         events.append((event["time"], event["role"], event["action"], changes))
     return page("coil_history", "Coil history", register=register, item=item,
                 coil=display(json.loads(row["data"]).get(str(LAYOUT[register][3]))), events=events)
+
+
+def hold_quantity_field(register, data):
+    headings = LAYOUT[register][4]
+    for index, heading in enumerate(headings):
+        if heading in {"BALANCE", "BALANCE/NILL"} and display(data.get(str(index))).strip():
+            return str(index), heading
+    return next((str(index), "WEIGHT" if heading == "WAIGHT" else heading)
+                for index, heading in enumerate(headings) if heading in {"QTY.", "TON", "WEIGHT", "WAIGHT"})
+
+
+@app.route("/register/<register>/entry/<int:item>/hold", methods=["GET", "POST"])
+@require("Master", "Edit")
+def stock_hold(register, item):
+    if register not in LAYOUT:
+        abort(404)
+    with db():
+        if request.method == "POST":
+            begin_mutation()
+        row = record(register, item)
+        data = json.loads(row["data"])
+        if row["deleted"] or sold(register, data):
+            abort(409, "This entry is no longer eligible for a hold.")
+        hold = db().execute("SELECT customer,quantity FROM stock_holds WHERE item=?", (item,)).fetchone()
+        quantity_key, heading = hold_quantity_field(register, data)
+        available = price_decimal(display(data.get(quantity_key)).strip())
+        if request.method == "POST":
+            if request.form.get("version") != str(row["version"]):
+                abort(409, "This entry changed. Reopen the hold before continuing.")
+            action = request.form.get("action")
+            if action == "hold" and not hold:
+                customer = request.form.get("customer", "").strip()
+                quantity = price_decimal(request.form.get("quantity", "").strip())
+                if not customer or len(customer) > 200 or BAD_TEXT.search(customer):
+                    abort(400, "Enter a customer name up to 200 characters.")
+                if quantity is None or quantity <= 0 or available is None or quantity > available:
+                    abort(400, "Enter a positive quantity up to the recorded balance.")
+                db().execute("INSERT INTO stock_holds VALUES (?,?,?)", (item, customer, str(quantity)))
+                audit("Hold stock", item, after={"customer": customer, "quantity": str(quantity)})
+            elif action in {"complete", "cancel"} and hold:
+                if action == "complete":
+                    quantity = Decimal(hold["quantity"])
+                    if available is None or quantity > available:
+                        abort(409, "The recorded balance cannot cover this hold.")
+                    remaining = available - quantity
+                    data[quantity_key] = int(remaining) if remaining == remaining.to_integral_value() else float(remaining)
+                    if remaining == 0:
+                        status = LAYOUT[register][2]
+                        data[str(status) if status is not None else "_status"] = "NILL"
+                    db().execute("UPDATE stock SET data=? WHERE id=?", (encode(data), item))
+                    audit("Complete hold", item, dict(hold), {"remaining": str(remaining)})
+                else:
+                    audit("Cancel hold", item, dict(hold))
+                db().execute("DELETE FROM stock_holds WHERE item=?", (item,))
+            else:
+                abort(409, "The hold state changed. Reopen the entry before continuing.")
+            db().execute("UPDATE stock SET version=version+1 WHERE id=?", (item,))
+            return redirect(url_for("register_view", register=register))
+    return page("hold", "Stock hold", register=register, row=row, hold=hold, available=available,
+                heading=heading, coil=display(data.get(str(LAYOUT[register][3]))))
 
 
 def read_record(columns, original):
@@ -639,6 +702,10 @@ def entry(register,item):
                             row=row,values=before,editing=True,message=str(exc)),400
             if warning := duplicate_warning(register, columns, after, row, before):
                 return warning
+            if db().execute("SELECT 1 FROM stock_holds WHERE item=?", (item,)).fetchone():
+                key, _ = hold_quantity_field(register, before)
+                if sold(register, after) or hold_quantity_field(register, after)[0] != key or before.get(key) != after.get(key):
+                    abort(409, "Complete or cancel the hold before changing the recorded balance or marking this entry NILL.")
             db().execute("UPDATE stock SET data=?, version=version+1 WHERE id=?",(encode(after),item))
             audit("Edit",item,before,after)
         return redirect(url_for("entry",register=register,item=item))
@@ -662,6 +729,8 @@ def change_deleted(register,item,action):
         deleted = action=="delete"
         if bool(row["deleted"])==deleted or str(row["version"])!=request.form.get("version"):
             abort(409,"This entry changed. Reopen it before continuing.")
+        if deleted and db().execute("SELECT 1 FROM stock_holds WHERE item=?", (item,)).fetchone():
+            abort(409, "Complete or cancel the hold before deleting this entry.")
         db().execute("UPDATE stock SET deleted=?, version=version+1 WHERE id=?",(deleted,item))
         data = json.loads(row["data"])
         audit(action.title(),item,{"deleted":not deleted,"data":data},{"deleted":deleted,"data":data})

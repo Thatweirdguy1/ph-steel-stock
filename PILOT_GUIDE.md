@@ -17,6 +17,8 @@ Choose **Stock summary** to see totals for the current search and filters across
 
 ## Save and edit stock
 
+Edit and Master can select **Hold** at the start of a register row, enter a customer and quantity, and save. Purple rows are on hold. Open **On hold** to complete the order or cancel it. Completing deducts the held amount and marks the entry NILL if the balance reaches zero. Cancelling releases the hold with no stock deduction.
+
 To start from Home, choose a register under **New entry** and select **Continue**. On a saved entry, choose **Coil history** to review recorded changes, their times, and the access roles that made them.
 
 With Create, Edit or Master, choose **New entry**, fill any fields you have and choose **Save entry**. All business fields are optional. You can save a partial or entirely blank entry. A saved entry without a coil number opens from **No coil number**. In the isolated pilot, use only synthetic entries and bill values.

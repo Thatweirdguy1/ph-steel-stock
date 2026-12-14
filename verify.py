@@ -97,7 +97,7 @@ def run():
         assert b'id="suggestions-0"' not in colour_form
         assert b'<option value="Graphite Gray"></option>' in colour_form
         assert b'<option value="Graphite"></option>' in colour_form
-        assert b"Not tracked" in view.get("/register/SLIT%20COIL/summary").data
+        assert b"NILL \xc2\xb7 Completely sold out</dt><dd>0</dd>" in view.get("/register/SLIT%20COIL/summary").data
         filtered_register = view.get(REGISTER+"?f10=Graphite&status=sold").data
         assert b"/summary?f10=Graphite&amp;status=sold" in filtered_register
         combined = view.get(REGISTER+"/summary?f10=%3DGraphite&status=sold&page=2").data
@@ -253,6 +253,27 @@ def run():
         alternate = create.get(order+"&thickness_tolerance=0.01&width_tolerance=5&alternate_colours=Graphite").data
         assert b"Acceptable substitutes (1)" in alternate and b"ORDER-ALT" in alternate
         assert b"ORDER-FIT" not in create.get(order.replace("quantity=5","quantity=6")).data
+        held_entry = post(edit,REGISTER+"/new",v0="HOLD-FIXTURE",v3="5").location
+        hold = held_entry+"/hold"
+        assert create.get(hold).status_code == 403
+        assert create.get(REGISTER+"?q=HOLD-FIXTURE").status_code == 200
+        assert post(edit,hold,version="1",action="hold",customer="Fixture Customer",quantity="6").status_code == 400
+        assert post(edit,hold,version="1",action="hold",customer="Fixture Customer",quantity="2").status_code == 302
+        assert b'class="held"' in edit.get(REGISTER+"?q=HOLD-FIXTURE").data
+        assert post(edit,hold,version="1",action="complete").status_code == 409
+        assert post(edit,held_entry,version="2",v3="1").status_code == 409
+        assert post(edit,hold,version="2",action="cancel").status_code == 302
+        assert b"<dd>5</dd>" in edit.get(held_entry).data
+        assert post(edit,hold,version="3",action="hold",customer="Fixture Customer",quantity="2").status_code == 302
+        assert post(edit,hold,version="4",action="complete").status_code == 302
+        assert b"<dd>3</dd>" in edit.get(held_entry).data
+        assert post(edit,hold,version="5",action="hold",customer="Fixture Customer",quantity="3").status_code == 302
+        assert post(edit,hold,version="6",action="complete").status_code == 302
+        assert b"NILL \xe2\x80\x94 Sold out" in edit.get(held_entry).data
+        slit = post(edit,"/register/SLIT%20COIL/new",v0="SLIT-HOLD-FIXTURE",v3="1").location
+        assert post(edit,slit+"/hold",version="1",action="hold",customer="Fixture Customer",quantity="1").status_code == 302
+        assert post(edit,slit+"/hold",version="2",action="complete").status_code == 302
+        assert b"NILL \xe2\x80\x94 Sold out" in edit.get(slit).data
         rate_client = app.test_client()
         for _ in range(10):
             assert rate_client.post("/login",data={"role":"View","password":"bad fixture password"},

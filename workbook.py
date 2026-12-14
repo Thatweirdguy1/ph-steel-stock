@@ -93,7 +93,9 @@ def display(value):
 
 def sold(register, values):
     index = LAYOUT[register][2]
-    return index is not None and display(values.get(str(index))).strip().upper() == "NILL"
+    if index is None:
+        return values.get("_status") == "NILL"
+    return display(values.get(str(index))).strip().upper() == "NILL"
 
 
 def import_value(cell, name):
