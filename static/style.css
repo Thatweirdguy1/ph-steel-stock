@@ -499,12 +499,17 @@ button, .button, aside a, .record-card a { transition: background-color .16s, bo
   padding: .25rem .45rem;
   text-decoration: none;
 }
-.register-glass .register-table .coil .sold-label { display: table; margin-top: .25rem; }
+.register-glass .register-table tbody td,
+.register-glass .register-table tbody th { padding-block: .4rem; vertical-align: middle; }
+.register-glass .register-table .bill-group-start { border-left: 2px solid #8ab6da; padding-left: .85rem; }
+.coil-actions { display: flex; align-items: center; gap: .35rem; white-space: normal; }
+.coil-actions > a { margin: 0; }
 .register-glass .register-table tbody tr.held { --pane: #e8defb; --pinned: #dfcff8; --pane-edge: #c6adee; }
 .register-glass .register-table tbody tr.held:hover,
 .register-glass .register-table tbody tr.held:focus-within { --pane: #dfcff8; --pinned: #d9c3f6; }
 .register-glass .hold-action, .register-glass .register-table .coil .hold-action {
-  display: table; margin-top: .3rem; padding: .25rem .45rem; border-radius: .45rem; text-decoration: none;
+  display: inline-flex; align-items: center; flex: none; margin: 0; padding: .2rem .4rem;
+  border-radius: .4rem; font: 700 .75rem/1.25 system-ui, sans-serif; white-space: nowrap; text-decoration: none;
 }
 .register-glass .held-action, .register-glass .register-table .coil .held-action {
   color: #472378; background: #efe5ff; border: 1px solid #9e7acb;
@@ -523,5 +528,6 @@ button, .button, aside a, .record-card a { transition: background-color .16s, bo
     background: linear-gradient(150deg, #fff9e5, #ffeab7);
   }
   .register-glass .record-card.held { background: #e8defb; border-color: #c6adee; }
-  .register-glass .record-card > .hold-action { margin: .55rem .75rem 0; }
+  .register-glass .record-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .register-glass .record-card > .hold-action { align-self: start; margin: .75rem .75rem 0 0; min-height: 32px; }
 }

@@ -454,7 +454,15 @@ def register_view(register):
               for key,label in filter_labels.items() if key in arguments]
     held = {row["item"] for row in db().execute(
         "SELECT item FROM stock_holds JOIN stock ON stock.id=item WHERE register=?", (register,))}
-    return page("register",register,register=register,columns=columns,labels=field_labels,rows=rows[(current-1)*50:current*50],held=held,
+    coil_key = str(LAYOUT[register][3])
+    bill_order = {name: index for index, name in enumerate(BILL_FIELDS)}
+    purchase = sorted((column for column in columns if (bill_field(column[1]) or "").startswith("Purchase ")),
+                      key=lambda column: bill_order[bill_field(column[1])])
+    sales = sorted((column for column in columns if (bill_field(column[1]) or "") in BILL_FIELDS[:4]),
+                   key=lambda column: bill_order[bill_field(column[1])])
+    table_columns = [(key, name) for key, name in columns if key == coil_key] + purchase + [
+        (key, name) for key, name in columns if key != coil_key and not bill_field(name)] + sales
+    return page("register",register,register=register,columns=table_columns,labels=field_labels,rows=rows[(current-1)*50:current*50],held=held,
                 count=len(rows),current=current,pages=pages,arguments=arguments,active=active)
 
 

@@ -11,13 +11,16 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ g.session.csrf }}">{% endmacro %}
-{% macro hold_control(register, item, data, held) %}
-  {% if not sold(register,data) %}
-    {% if g.role in ('Master','Edit') %}
+{% macro hold_control(register, item, data, held) -%}
+  {%- if not sold(register,data) -%}
+    {%- if g.role in ('Master','Edit') -%}
       <a class="hold-action{% if held %} held-action{% endif %}" href="{{ url_for('stock_hold',register=register,item=item) }}">{{ 'On hold' if held else 'Hold' }}</a>
-    {% elif held %}<span class="hold-action held-action">On hold</span>{% endif %}
-  {% endif %}
-{% endmacro %}
+    {%- elif held -%}<span class="hold-action held-action">On hold</span>{%- endif -%}
+  {%- endif -%}
+{%- endmacro %}
+{% macro bill_indent(name) -%}
+  {%- if bill_field(name) in ('Purchase Bill Number','Client Name') -%}bill-group-start{%- endif -%}
+{%- endmacro %}
 {% macro filter_search(arguments, tracks_nill=true) %}
   <label class="grow">Search all fields<input name="q" type="search" value="{{ arguments.get('q','') }}" placeholder="Coil number, batch code, size…"></label>
   {% if tracks_nill %}<label>Stock status<select name="status"><option value="">All entries</option><option value="sold" {% if arguments.get('status')=='sold' %}selected{% endif %}>NILL — Sold out</option><option value="unmarked" {% if arguments.get('status')=='unmarked' %}selected{% endif %}>Not marked NILL</option></select></label>{% endif %}
@@ -196,12 +199,12 @@
 <table><thead><tr>{% for key,name in columns %}
 {% set sorted = arguments.get('sort')==key %}
 {% set descending = sorted and arguments.get('direction')=='desc' %}
-<th scope="col" {% if sorted %}aria-sort="{{ 'descending' if descending else 'ascending' }}"{% endif %}>
+<th scope="col" class="{{ bill_indent(name) }}" {% if sorted %}aria-sort="{{ 'descending' if descending else 'ascending' }}"{% endif %}>
   <input class="column-search" type="search" form="column-controls" name="f{{ key }}" value="{{ arguments.get('f'~key,'') }}" aria-label="Search {{ labels[key] }} column" aria-describedby="column-hint" placeholder="{{ 'Code or name' if name.strip()=='COLOUR CODE' else 'Search' }}">
   <button class="column-sort{% if sorted %} sorted{% endif %}" type="submit" form="column-controls" name="column_order" value="{{ key }}:{{ 'desc' if sorted and not descending else 'asc' }}" aria-label="Sort {{ labels[key] }} {{ 'descending' if sorted and not descending else 'ascending' }}">{{ name if name.strip() else labels[key] }} <span aria-hidden="true">{{ '↓' if descending else ('↑' if sorted else '↕') }}</span></button>
 </th>{% endfor %}<th scope="col">Entry</th></tr></thead>
 <tbody>{% for item,data in rows %}<tr class="{{ 'sold' if sold(register,data) else ('held' if item in held else '') }}">
-{% for key,name in columns %}{% if key==coil_key %}{% set coil=display(data.get(key)) %}<th scope="row" class="coil"><a href="{{ url_for('entry',register=register,item=item) }}" aria-label="{{ 'Open entry ' ~ coil if coil.strip() else 'Open entry without coil number, record ' ~ item }}">{{ coil if coil.strip() else 'No coil number' }}</a>{% if sold(register,data) %}<span class="sold-label">NILL — Sold out</span>{% endif %}{% if loop.first %}{{ hold_control(register,item,data,item in held) }}{% endif %}</th>{% else %}<td>{{ display(data.get(key)) }}{% if loop.first %}{{ hold_control(register,item,data,item in held) }}{% endif %}</td>{% endif %}{% endfor %}
+{% for key,name in columns %}{% if key==coil_key %}{% set coil=display(data.get(key)) %}<th scope="row" class="coil"><div class="coil-actions"><a href="{{ url_for('entry',register=register,item=item) }}" aria-label="{{ 'Open entry ' ~ coil if coil.strip() else 'Open entry without coil number, record ' ~ item }}">{{ coil if coil.strip() else 'No coil number' }}</a>{% if sold(register,data) %}<span class="sold-label">NILL — Sold out</span>{% else %}{{ hold_control(register,item,data,item in held) }}{% endif %}</div></th>{% else %}<td class="{{ bill_indent(name) }}">{{ display(data.get(key)) }}</td>{% endif %}{% endfor %}
 <td class="entry-cell"><a href="{{ url_for('entry',register=register,item=item) }}">Open</a></td>
 </tr>{% endfor %}</tbody></table></div>
 {% if rows %}
@@ -209,7 +212,6 @@
 {% for item,data in rows %}
 {% set coil=display(data.get(coil_key)).strip() %}
 <li class="record-card{% if sold(register,data) %} sold{% elif item in held %} held{% endif %}">
-  {{ hold_control(register,item,data,item in held) }}
   <a href="{{ url_for('entry',register=register,item=item) }}" aria-label="{{ 'Open entry ' ~ coil if coil else 'Open entry without coil number, record ' ~ item }}">
     <div class="card-title"><strong>{{ coil or 'No coil number' }}</strong>{% if sold(register,data) %}<span class="sold-label">NILL — Sold out</span>{% endif %}<span class="card-arrow" aria-hidden="true">›</span></div>
     <dl class="card-specs">
@@ -218,6 +220,7 @@
     {% endfor %}
     </dl>
   </a>
+  {{ hold_control(register,item,data,item in held) }}
 </li>
 {% endfor %}
 </ul>
