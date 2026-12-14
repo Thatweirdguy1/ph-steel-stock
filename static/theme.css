@@ -1,0 +1,118 @@
+.theme-toggle { width: 44px; padding: 0; font-size: 1.35rem; line-height: 1; }
+.theme-toggle[hidden], .theme-moon, [data-theme="dark"] .theme-sun { display: none; }
+[data-theme="dark"] .theme-moon { display: inline; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #101b2c;
+  --surface: #162438;
+  --raised: #233750;
+  --nav: #121f32;
+  --line: #435a75;
+  --ink: #e3edf9;
+  --muted: #b6c6da;
+  --sky: #99d9ff;
+  --sky-fill: #87c9ef;
+  --sky-hover: #a6dbf8;
+  --sky-line: #527da2;
+  --sky-soft: #243b54;
+  --sold-row: #3c301a;
+  --sold-fill: #513c17;
+  --sold-accent: #d4ab53;
+  --sold-line: #9c7936;
+  --sold-ink: #ffe1a0;
+  --held-row: #302443;
+  --held-edge: #735b93;
+  --held-ink: #ead8ff;
+  background: radial-gradient(ellipse at 10% 4%, #1a304b, transparent 52%),
+              radial-gradient(ellipse at 90% 15%, #2d2821, transparent 48%), var(--canvas);
+  background-attachment: fixed;
+}
+
+[data-theme="dark"] :is(.top, aside, .panel) {
+  border-color: var(--line);
+  box-shadow: inset 0 1px #ffffff0c, 0 10px 28px #0003;
+}
+[data-theme="dark"] aside {
+  background-image: radial-gradient(circle, #749dc32b 1px, transparent 1.4px),
+                    linear-gradient(160deg, #1b2e46, var(--nav) 65%, #262822);
+}
+[data-theme="dark"] .sign-in { background: radial-gradient(ellipse 40rem 24rem at 50% 0, #233d59, transparent); }
+[data-theme="dark"] :is(.mobile-registers, .results, .column-controls) { background: var(--surface); border-color: var(--line); }
+[data-theme="dark"] input:not([type=checkbox], [type=radio], [type=hidden]),
+[data-theme="dark"] select { background: var(--canvas); border-color: var(--sky-line); }
+[data-theme="dark"] input::placeholder { color: var(--muted); }
+[data-theme="dark"] :is(.secondary, .dark):hover { border-color: var(--sky-line); }
+[data-theme="dark"] .danger { color: #ffd4e4; background: #50293c; border-color: #a36481; }
+[data-theme="dark"] .danger:hover { background: #67354e; }
+[data-theme="dark"] :is(button, input, select):disabled { opacity: .65; cursor: not-allowed; }
+[data-theme="dark"] input::file-selector-button {
+  color: var(--ink); background: var(--raised); border: 1px solid var(--line);
+  border-radius: 5px; padding: .3rem .5rem; cursor: pointer;
+}
+[data-theme="dark"] input::file-selector-button:hover { background: var(--sky-soft); }
+
+[data-theme="dark"] .register-hero::after { background: linear-gradient(90deg, #071724f5, #0b223680); }
+[data-theme="dark"] .register-glass {
+  background: radial-gradient(ellipse at 8% 15%, #194369, transparent 58%), #131f38;
+  border-color: var(--sky-line);
+  box-shadow: inset 0 1px #94c7ff25, 0 16px 36px #0004;
+}
+[data-theme="dark"] .register-glass .active-filters a { color: var(--sky); background: var(--sky-soft); }
+[data-theme="dark"] .register-glass .active-filters a:hover { background: var(--raised); }
+[data-theme="dark"] thead th { color: var(--ink); }
+[data-theme="dark"] tbody tr { --row: var(--surface); }
+[data-theme="dark"] tbody tr:nth-child(even) { --row: var(--nav); }
+[data-theme="dark"] tbody tr.sold { --row: var(--sold-row); }
+[data-theme="dark"] .register-glass .register-table thead th {
+  background: linear-gradient(145deg, #284360, #1b304b);
+  color: var(--ink); border-color: var(--sky-line);
+  box-shadow: 0 3px 6px #0005, inset 0 1px #ffffff16;
+}
+[data-theme="dark"] .register-glass .register-table.is-scrolled thead th {
+  box-shadow: 0 5px 10px #0008, inset 0 1px #ffffff16;
+}
+[data-theme="dark"] .register-glass .register-table thead th:is(:focus-within, [aria-sort]) {
+  background: linear-gradient(145deg, #325474, #263e59);
+}
+[data-theme="dark"] .register-glass .register-table .column-search { background: var(--canvas); border-color: var(--sky-line); }
+[data-theme="dark"] .register-glass .column-sort:is(:hover, .sorted) { background: #426687; color: var(--ink); }
+[data-theme="dark"] .register-glass .register-table tbody tr {
+  --pane: #1b2d44; --pane-edge: #42617c; --pinned: #20364f;
+  color: var(--ink);
+}
+[data-theme="dark"] .register-glass .register-table tbody tr:nth-child(even) { --pane: #19283d; --pinned: #1e3149; }
+[data-theme="dark"] .register-glass .register-table tbody tr:is(:hover, :focus-within) { --pane: #263d58; --pinned: #2a435f; }
+[data-theme="dark"] .register-glass .register-table tbody tr.sold {
+  --pane: var(--sold-row); --pane-edge: var(--sold-line); --pinned: #45371f;
+}
+[data-theme="dark"] .register-glass .register-table tbody tr.held {
+  --pane: var(--held-row); --pane-edge: var(--held-edge); --pinned: #392b50;
+}
+[data-theme="dark"] .register-glass .register-table tbody tr > * { background: var(--pane); }
+[data-theme="dark"] .register-glass .register-table tbody tr > :first-child { background: var(--pinned); }
+[data-theme="dark"] .register-glass .register-table .coil a {
+  background: var(--sky-soft); border-color: var(--sky-line); box-shadow: none;
+}
+[data-theme="dark"] .register-glass :is(.coil a, a.hold-action):hover { background: var(--raised); }
+[data-theme="dark"] .register-glass .held-action,
+[data-theme="dark"] .register-glass .register-table .coil .held-action {
+  background: #473560; border-color: var(--held-edge); color: var(--held-ink);
+}
+[data-theme="dark"] .register-glass .register-table .coil .held-action:hover { background: #573f73; }
+[data-theme="dark"] .register-glass .record-card { background: var(--surface); border-color: var(--line); box-shadow: none; }
+[data-theme="dark"] .register-glass .record-card.sold { background: var(--sold-row); border-color: var(--sold-line); }
+[data-theme="dark"] .register-glass .record-card.held { background: var(--held-row); border-color: var(--held-edge); }
+[data-theme="dark"] .register-glass .record-card > a:not(.hold-action):is(:hover, :focus-visible) { background: #ffffff12; }
+[data-theme="dark"] .register-glass .record-card a.hold-action { background: var(--sky-soft); }
+[data-theme="dark"] .register-glass .record-card a.held-action { background: #473560; }
+[data-theme="dark"] .register-glass .record-card a.hold-action:is(:hover, :focus-visible) { filter: brightness(1.2); }
+
+[data-theme="dark"] .loading-feedback { background: #101b2cf0; }
+[data-theme="dark"] .loading-feedback[data-mode="progress"] { background: #101b2c9c; }
+[data-theme="dark"] .loading-block {
+  background-color: var(--raised);
+  background-image: linear-gradient(105deg, transparent 35%, #ffffff20 49%, transparent 63%);
+}
+[data-theme="dark"] .loading-row span { background: var(--line); }
+[data-theme="dark"] .loading-announcement:not(:empty) { background: var(--surface); color: var(--ink); border-color: var(--sky-line); }

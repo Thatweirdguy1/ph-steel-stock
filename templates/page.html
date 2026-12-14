@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · PH Steels</title>
+<script src="{{ url_for('static',filename='theme.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='theme.css') }}">
 <link rel="icon" type="image/png" href="{{ url_for('static',filename='ph-steels.png') }}">
 <script defer src="{{ url_for('static',filename='loading.js') }}"></script>
 </head>
@@ -38,13 +40,14 @@
 {% macro register_links() %}{% for reg in registers %}<a href="{{ url_for('register_view',register=reg) }}" {% if register==reg %}aria-current="page"{% endif %}>{{ reg }}</a>{% endfor %}{% endmacro %}
 <header class="top">
   <a class="brand" href="{{ url_for('home') }}"><span class="mark"><img src="{{ url_for('static',filename='ph-steels.png') }}" alt="" width="36" height="36"></span><span>PH STEELS<small>STOCK REGISTERS</small></span></a>
-  {% if g.role %}
   <div class="tools">
+    <button class="secondary theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle dark mode" hidden><span class="theme-sun" aria-hidden="true">☀︎</span><span class="theme-moon" aria-hidden="true">☾</span></button>
+    {% if g.role %}
     {% if g.role=='Master' %}<a href="{{ url_for('import_view') }}" {% if view=='import' %}aria-current="page"{% endif %}>Import</a><a href="{{ url_for('admin') }}" {% if view in ('admin','audit','field_confirm') %}aria-current="page"{% endif %}>Settings</a>{% endif %}
     <span class="role">{{ g.role }}</span>
     <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="dark">Sign out</button></form>
+    {% endif %}
   </div>
-  {% endif %}
 </header>
 <div class="shell{% if not g.role %} guest{% endif %}{% if view=='login' %} sign-in{% endif %}">
 {% if g.role %}
