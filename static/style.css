@@ -450,7 +450,7 @@ button, .button, aside a, .record-card a { transition: background-color .16s, bo
   scrollbar-color: #8ab8ef #13284e;
   scroll-padding-top: 5.7rem;
 }
-.register-glass .register-table table { border-spacing: 0 5px; }
+.register-glass .register-table table { border-spacing: 0 3px; }
 .register-glass .register-table thead th {
   background: linear-gradient(145deg, #e6f7ff 5%, #c0def8 100%);
   border: 1px solid #e7f8ff;
@@ -500,9 +500,10 @@ button, .button, aside a, .record-card a { transition: background-color .16s, bo
   text-decoration: none;
 }
 .register-glass .register-table tbody td,
-.register-glass .register-table tbody th { padding-block: .4rem; vertical-align: middle; }
+.register-glass .register-table tbody th { padding-block: .3rem; vertical-align: middle; }
 .register-glass .register-table .bill-group-start { border-left: 2px solid #8ab6da; padding-left: .85rem; }
-.coil-actions { display: flex; align-items: center; gap: .35rem; white-space: normal; }
+.coil-actions { display: flex; align-items: center; gap: .3rem; white-space: nowrap; }
+.coil-actions > * { flex-shrink: 0; }
 .coil-actions > a { margin: 0; }
 .register-glass .register-table tbody tr.held { --pane: #e8defb; --pinned: #dfcff8; --pane-edge: #c6adee; }
 .register-glass .register-table tbody tr.held:hover,
