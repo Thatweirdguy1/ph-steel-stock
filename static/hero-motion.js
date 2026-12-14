@@ -28,3 +28,11 @@ hero.addEventListener("pointerleave", resetHero);
 hero.addEventListener("pointercancel", resetHero);
 canTilt.addEventListener("change", resetHero);
 window.addEventListener("pagehide", resetHero);
+
+const registerTable = document.querySelector(".register-glass .register-table");
+if (registerTable) {
+    const updateHeader = () => registerTable.classList.toggle("is-scrolled", registerTable.scrollTop > 4);
+    registerTable.addEventListener("scroll", updateHeader, { passive: true });
+    window.addEventListener("pageshow", updateHeader);
+    updateHeader();
+}

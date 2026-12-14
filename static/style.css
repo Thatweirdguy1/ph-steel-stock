@@ -235,23 +235,23 @@ aside { border-right-color: #ffffff; }
 .active-filters a span { font-size: 1.12rem; line-height: 1; }
 .column-controls {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem;
-  padding: .43rem .8rem; background: #ffffffda; border-inline: 1px solid var(--line);
+  padding: .27rem .65rem; background: #ffffffda; border-inline: 1px solid var(--line);
 }
 .column-controls p { margin: 0; color: var(--muted); font-size: .81rem; }
-.column-controls button { min-height: 34px; font-size: .8rem; }
+.column-controls button { min-height: 30px; padding: .24rem .62rem; font-size: .8rem; }
 .phone-filters { display: none; }
-.register-table thead th { padding: .45rem .48rem .25rem; min-width: 7.25rem; }
+.register-table thead th { padding: .27rem .4rem .16rem; min-width: 7.25rem; }
 .register-table thead th:first-child { min-width: 9.3rem; }
 .register-table .column-search {
-  min-height: 34px; padding: .35rem .45rem; margin-bottom: .15rem; font-size: .79rem; background: #fff;
+  min-height: 27px; padding: .14rem .38rem; margin-bottom: .08rem; font-size: .79rem; background: #fff;
 }
 .column-sort {
-  justify-content: space-between; width: 100%; min-height: 34px; padding: .3rem .35rem;
+  justify-content: space-between; width: 100%; min-height: 26px; padding: .13rem .25rem;
   background: transparent; color: var(--ink); border-radius: 5px; font-size: .75rem;
   white-space: normal; text-align: left;
 }
 .column-sort:hover, .column-sort.sorted { background: #ccecff; color: var(--sky); }
-.column-sort span { margin-left: .4rem; color: var(--sky); font-size: .95rem; }
+.column-sort span { flex-shrink: 0; margin-left: .25rem; color: var(--sky); font-size: .9rem; }
 .register-table tbody tr:focus-within, .register-table tbody tr:hover { --row: #e5f5ff; }
 .register-table tbody tr.sold:focus-within, .register-table tbody tr.sold:hover { --row: #fff1bf; }
 .record-card a:hover, .record-card a:focus-visible { background: #e5f5ff; }
@@ -448,7 +448,7 @@ button, .button, aside a, .record-card a { transition: background-color .16s, bo
   border-radius: 0 0 13px 13px;
   padding: 0 .35rem .12rem;
   scrollbar-color: #8ab8ef #13284e;
-  scroll-padding-top: 5.7rem;
+  scroll-padding-top: 4.75rem;
 }
 .register-glass .register-table table { border-spacing: 0 3px; }
 .register-glass .register-table thead th {
@@ -461,6 +461,12 @@ button, .button, aside a, .record-card a { transition: background-color .16s, bo
 }
 .register-glass .register-table thead th:focus-within,
 .register-glass .register-table thead th[aria-sort] { background: linear-gradient(145deg, #f2fcff, #9dd5fc); }
+@media (prefers-reduced-motion: no-preference) {
+  .register-glass .register-table thead th { transition: box-shadow .18s ease-out; }
+}
+.register-glass .register-table.is-scrolled thead th {
+  box-shadow: 0 5px 10px #04173665, inset 0 1px #fff;
+}
 .register-glass .register-table .column-search { background: #ffffffd9; border-color: #86a7c5; }
 .register-glass .column-sort:hover, .register-glass .column-sort.sorted { background: #9bd3f58c; }
 .register-glass .register-table tbody tr {
