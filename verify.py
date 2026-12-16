@@ -43,6 +43,8 @@ def run():
             for register, layout in LAYOUT.items():
                 names = [name for _,name in fields(register)]
                 expected = ["WEIGHT" if name == "WAIGHT" else name for name in layout[4]]
+                if register == "GP COIL":
+                    expected[5] = "Company"
                 assert names[:len(layout[4])] == expected
                 assert sorted(filter(None,map(bill_field,names))) == sorted(BILL_FIELDS)
             assert fields("GL")[10] == ("c1"," Sales Bill No. ")
@@ -79,8 +81,8 @@ def run():
         assert b"valid date" in post(edit,REGISTER+"/new",**{f"v{day}":"2026-02-30"}).data
         assert b"decimal number" in post(edit,REGISTER+"/new",**{f"v{price}":"1e99"}).data
         assert view.get("/admin").status_code == view.get("/import").status_code == 403
-        assert post(create,REGISTER+"/new",v0="00042",v1="2026-02-10",v2="0.5x1220",v3="2",v4="=2+3",v10="Graphite Gray",v15="NILL").status_code == 302
-        assert post(create,REGISTER+"/new",v0="00043",v1="2026-12-01",v3="10",v4="=2+4",v10="Graphite",v15="nill").status_code == 302
+        assert post(master,REGISTER+"/new",v0="00042",v1="2026-02-10",v2="0.5x1220",v3="2",v4="=2+3",v10="Graphite Gray",v15="NILL").status_code == 302
+        assert post(master,REGISTER+"/new",v0="00043",v1="2026-12-01",v3="10",v4="=2+4",v10="Graphite",v15="nill").status_code == 302
         assert post(create,REGISTER+"/new",v0="00044",v1="2026-01-01",v3="1",v14="2026-01-02").status_code == 302
         summary = view.get(REGISTER+"/summary?status=unmarked").data
         assert b"Total quantity</dt><dd>1</dd>" in summary
@@ -110,9 +112,10 @@ def run():
         assert b"1 matching entry" in view.get(REGISTER+"?status=unmarked").data
         assert b"NILL" in view.get(REGISTER+"?status=sold").data
         assert b"2 matching entries" in view.get(REGISTER+"?f10=+gRaPhItE+&status=sold").data
-        exact = view.get(REGISTER+"?f10=%3DGraphite&f3=%3D10.00&column_order=3:desc").data
+        exact = view.get(REGISTER+"?status=all&f10=%3DGraphite&f3=%3D10.00&column_order=3:desc").data
         assert b"1 matching entry" in exact and b'aria-sort="descending"' in exact
-        assert b"1 matching entry" in view.get(REGISTER+"?q=00042+GRAPHITE").data
+        assert b"0 matching entries" in view.get(REGISTER+"?q=00042+GRAPHITE").data
+        assert b"1 matching entry" in view.get(REGISTER+"?status=sold&q=00042+GRAPHITE").data
         assert b"Search COLOUR column" in view.get(REGISTER+"?f10=no-such-colour").data
         assert b"0 matching entries" in view.get(REGISTER+"?f10=no-such-colour").data
         descending = view.get(REGISTER+"/export?download=1&column=0&column_order=3:desc&status=sold").data
@@ -236,16 +239,16 @@ def run():
         assert b"Coil number already exists" in warning.data
         assert b"Open coil 00043 (entry 101)" in warning.data and b"edit=1" not in warning.data
         assert b'value="250"' in warning.data
-        assert b"1 matching entry" in create.get(REGISTER+"?f0=%3D00043").data
+        assert b"1 matching entry" in create.get(REGISTER+"?status=all&f0=%3D00043").data
         edit_warning = post(edit, REGISTER+"/entry/102", version="1", v0="00043")
         assert edit_warning.status_code == 409 and b"edit=1" in edit_warning.data
         confirm = re.search(rb'name="confirm_duplicate" value="([a-f0-9]+)"', warning.data)[1].decode()
         assert post(create, REGISTER+"/new", v0="00043", v3="250", confirm_duplicate=confirm).status_code == 302
-        assert b"2 matching entries" in create.get(REGISTER+"?f0=%3D00043").data
+        assert b"2 matching entries" in create.get(REGISTER+"?status=all&f0=%3D00043").data
         assert create.get("/find-stock?register=INVALID").status_code == 400
         assert post(create,REGISTER+"/new",v0="ORDER-FIT",v2=".50x1220",v3="5",v10="Blue").status_code == 302
         assert post(create,REGISTER+"/new",v0="ORDER-ALT",v2=".51×1225",v3="6",v10="Graphite").status_code == 302
-        assert post(create,REGISTER+"/new",v0="ORDER-NILL",v2=".50x1220",v3="5",v10="Blue",v15="NILL").status_code == 302
+        assert post(master,REGISTER+"/new",v0="ORDER-NILL",v2=".50x1220",v3="5",v10="Blue",v15="NILL").status_code == 302
         order = "/find-stock?register=PPGL%20STOCK&thickness=0.5&width=1220&quantity=5&colour=blue"
         exact = create.get(order).data
         assert b"Exact matches (1)" in exact and b"ORDER-FIT" in exact
@@ -278,10 +281,16 @@ def run():
         assert b"<dd>3</dd>" in edit.get(held_entry).data
         assert post(edit,hold,version="5",action="hold",customer="Fixture Customer",quantity="3").status_code == 302
         assert post(edit,hold,version="6",action="complete").status_code == 302
+        assert b"awaiting Master approval" in edit.get(held_entry).data
+        assert edit.get("/nill/approvals").status_code == 403
+        assert post(edit,held_entry+"/nill",version="6",action="approve").status_code == 403
+        queue = master.get("/nill/approvals").data
+        token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
+        assert post(master,held_entry+"/nill",version="6",requested_at=token,action="approve").status_code == 302
         assert b"NILL \xe2\x80\x94 Sold out" in edit.get(held_entry).data
         slit = post(edit,"/register/SLIT%20COIL/new",v0="SLIT-HOLD-FIXTURE",v3="1").location
         assert post(edit,slit+"/hold",version="1",action="hold",customer="Fixture Customer",quantity="1").status_code == 302
-        assert post(edit,slit+"/hold",version="2",action="complete").status_code == 302
+        assert post(master,slit+"/hold",version="2",action="complete").status_code == 302
         assert b"NILL \xe2\x80\x94 Sold out" in edit.get(slit).data
         rate_client = app.test_client()
         for _ in range(10):

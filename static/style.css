@@ -115,6 +115,23 @@ details[open] > summary { margin-bottom: .65rem; }
 .results a { font-weight: 600; }
 .results + .empty { border-radius: 0 0 9px 9px; border-top: 0; }
 .table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+#register-workspace:fullscreen,
+#register-workspace.register-expanded {
+  box-sizing: border-box;
+  background: var(--surface);
+  color: var(--ink);
+  padding: clamp(.5rem, 2vw, 1.5rem);
+  overflow: auto;
+}
+#register-workspace.register-expanded { position: fixed; inset: 0; z-index: 1000; }
+.register-expansion-active { overflow: hidden; }
+#register-workspace:fullscreen .register-table,
+#register-workspace.register-expanded .register-table {
+  display: block;
+  max-height: min(72dvh, 100%);
+}
+#register-workspace:fullscreen .record-cards,
+#register-workspace.register-expanded .record-cards { display: none; }
 .register-table { max-height: min(67vh, 46rem); border-radius: 0 0 9px 9px; border-top: 0; }
 .preview-table { max-height: 28rem; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .86rem; }

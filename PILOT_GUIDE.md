@@ -11,17 +11,17 @@ Use **Home** to search all registers by coil number, bill number, or another sto
 1. Open the register. Use **Search all fields** for a coil or bill number, or search above the specific column to narrow it down. Type bill numbers with their leading zeros and punctuation. Begin a column search with `=` for an exact match. On a phone, open **Field filters**.
 2. Combine column searches and **Stock status** to narrow results. Apply the filters, remove an individual filter using its remove control, or choose **Clear filters and sort** to reset the register.
 3. Click a column heading to sort, then click again to reverse it. You can also use **Sort by**, **Direction** and **Apply**.
-4. **NILL** means completely sold out, with nothing remaining. An unmarked entry has no NILL mark. Confirm availability before promising any stock.
+4. Registers open on available stock, newest In Date first. Choose **NILL entries** to see completely sold-out coils, or **Full screen table** to expand the current register. Confirm availability before promising any stock.
 
-Choose **Stock summary** to see totals for the current search and filters across all result pages. Use **Show entire register** to include every non-deleted entry. The summary shows weight, tonnage or quantity, plus a colour chart and NILL count where tracked.
+Choose **Stock summary** to see totals for the current search and filters. Use **Show entire register** to include every non-deleted entry. The summary shows weight, tonnage or quantity, plus a colour chart and NILL count where tracked.
 
 ## Save and edit stock
 
-Edit and Master can select **Hold** at the start of a register row, enter a customer and quantity, and save. Purple rows are on hold. Open **On hold** to complete the order or cancel it. Completing deducts the held amount and marks the entry NILL if the balance reaches zero. Cancelling releases the hold with no stock deduction.
+Edit and Master can select **Hold** at the start of a register row, enter a customer and quantity, and save. Open **On hold** to complete the order or cancel it. If an editor completes a hold that would reduce stock to zero, Master reviews it under **NILL approvals** before the deduction and NILL status take effect. Cancelling releases the hold without a stock deduction.
 
 To start from Home, choose a register under **New entry** and select **Continue**. On a saved entry, choose **Coil history** to review recorded changes, their times, and the access roles that made them.
 
-With Create, Edit or Master, choose **New entry**, fill any fields you have and choose **Save entry**. All business fields are optional. You can save a partial or entirely blank entry. A saved entry without a coil number opens from **No coil number**. In the isolated pilot, use only synthetic entries and bill values.
+With Create, Edit or Master, choose **New entry** and fill the In Date, stock details and purchase bill fields you have. Open **Out Date / NILL and sale details** when you have an outbound date or sale information. Choose **Save entry**. All business fields are optional. A saved entry without a coil number opens from **No coil number**.
 
 Use the calendar control on date fields to pick a date. Start typing in repeat-use fields such as **Colour**, **Size** and **Party Name** to see suggestions from that register. You can also type a new value. Sale and purchase bill prices are rough estimates in INR excluding GST.
 

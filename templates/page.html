@@ -25,7 +25,7 @@
 {%- endmacro %}
 {% macro filter_search(arguments, tracks_nill=true) %}
   <label class="grow">Search all fields<input name="q" type="search" value="{{ arguments.get('q','') }}" placeholder="Coil number, batch code, size…"></label>
-  {% if tracks_nill %}<label>Stock status<select name="status"><option value="">All entries</option><option value="sold" {% if arguments.get('status')=='sold' %}selected{% endif %}>NILL — Sold out</option><option value="unmarked" {% if arguments.get('status')=='unmarked' %}selected{% endif %}>Not marked NILL</option></select></label>{% endif %}
+  {% if tracks_nill %}<label>Stock status<select name="status"><option value="all" {% if arguments.get('status','all')=='all' %}selected{% endif %}>All entries</option><option value="sold" {% if arguments.get('status')=='sold' %}selected{% endif %}>NILL — Sold out</option><option value="unmarked" {% if arguments.get('status')=='unmarked' %}selected{% endif %}>Available stock</option></select></label>{% endif %}
 {% endmacro %}
 {% macro field_filters(arguments, columns, labels, phone_only=false) %}
   {% set count=arguments.items()|selectattr('0','match_field')|selectattr('1')|list|length %}
@@ -43,6 +43,7 @@
   <div class="tools">
     <button class="secondary theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle dark mode" hidden><span class="theme-sun" aria-hidden="true">☀︎</span><span class="theme-moon" aria-hidden="true">☾</span></button>
     {% if g.role %}
+    {% if g.role=='Master' %}<a href="{{ url_for('nill_approvals') }}" {% if view=='nill_approvals' %}aria-current="page"{% endif %}>NILL approvals</a>{% endif %}
     {% if g.role=='Master' %}<a href="{{ url_for('import_view') }}" {% if view=='import' %}aria-current="page"{% endif %}>Import</a><a href="{{ url_for('admin') }}" {% if view in ('admin','audit','field_confirm') %}aria-current="page"{% endif %}>Settings</a>{% endif %}
     <span class="role">{{ g.role }}</span>
     <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="dark">Sign out</button></form>
@@ -81,6 +82,11 @@
 <h1>{{ title }}</h1>
 {% if view=='register' %}
 <div class="tools">
+  {% if arguments.get('status') == 'sold' %}
+  <a class="button secondary" href="{{ url_for('register_view',register=register) }}">Available stock</a>
+  {% else %}
+  <a class="button secondary" href="{{ url_for('register_view',register=register,status='sold') }}">NILL entries</a>
+  {% endif %}
   <a class="button secondary" href="{{ url_for('register_summary',register=register,**arguments) }}">Stock summary</a>
   <a class="button secondary" href="{{ url_for('export_view',register=register,**arguments) }}">Export Excel</a>
   {% if g.role!='View' %}<a class="button" href="{{ url_for('new',register=register) }}">New entry</a>{% endif %}
@@ -172,10 +178,12 @@
 {% endfor %}
 {% endif %}
 {% elif view=='register' %}
+<section id="register-workspace" aria-label="{{ register }} table and filters">
+<script defer src="{{ url_for('static',filename='register.js') }}"></script>
 <form class="panel filters" method="get">
   <div class="filter-row">
   {{ filter_search(arguments) }}
-  <label>Sort by<select name="sort"><option value="">Entry order</option>{% for key,name in columns %}<option value="{{ key }}" {% if arguments.get('sort')==key %}selected{% endif %}>{{ labels[key] }}</option>{% endfor %}</select></label>
+  <label>Sort by<select name="sort"><option value="">Newest In Date first</option>{% for key,name in columns %}<option value="{{ key }}" {% if arguments.get('sort')==key %}selected{% endif %}>{{ labels[key] }}</option>{% endfor %}</select></label>
   <label>Direction<select name="direction"><option value="asc">Ascending</option><option value="desc" {% if arguments.get('direction')=='desc' %}selected{% endif %}>Descending</option></select></label>
   <button>Apply</button>
   </div>
@@ -184,6 +192,7 @@
 <section class="register-glass" aria-label="Register results">
 <div class="results">
   <strong>{{ "{:,}".format(count) }} {{ 'matching entry' if count==1 else 'matching entries' }}</strong>
+  <button id="table-fullscreen" type="button" class="secondary" aria-controls="register-workspace" hidden>Full screen table</button>
   {% if arguments.get('sort') in labels %}<span class="sort-state">{{ labels[arguments.sort] }} {{ '↓' if arguments.get('direction')=='desc' else '↑' }}</span>{% endif %}
   <a href="{{ url_for('register_view',register=register) }}">Clear filters and sort</a>
   {% if active %}
@@ -228,7 +237,7 @@
 {% endfor %}
 </ul>
 {% else %}<div class="panel empty"><h2>No matching entries</h2><p>Remove a filter or try a different search.</p></div>{% endif %}
-{% if pages>1 %}<nav class="pager" aria-label="Register pages">{% if current>1 %}<a href="{{ url_for('register_view',register=register,page=current-1,**arguments) }}">Previous</a>{% endif %}<span>Page {{ current }} of {{ pages }}</span>{% if current<pages %}<a href="{{ url_for('register_view',register=register,page=current+1,**arguments) }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
 </section>
 {% elif view=='summary' %}
 <form class="panel filters" method="get" action="{{ url_for('register_summary',register=register) }}">
@@ -263,6 +272,30 @@
   </ul>
   {% endif %}
 </section>
+{% elif view=='nill_approvals' %}
+<section class="panel stack" aria-label="Pending NILL requests">
+{% if entries %}
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Register</th><th scope="col">Coil</th><th scope="col">Request</th><th scope="col">Decision</th></tr></thead>
+<tbody>
+{% for pending, coil in entries %}
+{% set stale = pending.deleted or pending.live_version != pending.version %}
+<tr>
+  <td>{{ pending.register }}</td>
+  <th scope="row"><a href="{{ url_for('entry',register=pending.register,item=pending.item) }}">{{ coil or ('Entry ' ~ pending.item) }}</a></th>
+  <td>{{ pending.role }} · {{ 'Complete hold and mark NILL' if pending.complete_hold else 'Mark NILL' }}{% if stale %}<p class="muted">Entry changed since the request. Ask for a new request.</p>{% endif %}</td>
+  <td><form method="post" class="tools" action="{{ url_for('mark_nill',register=pending.register,item=pending.item) }}">
+    {{ csrf() }}
+    <input type="hidden" name="version" value="{{ pending.version }}">
+    <input type="hidden" name="requested_at" value="{{ pending.requested_at }}">
+    <button name="action" value="approve" {% if stale %}disabled{% endif %}>Approve NILL</button>
+    <button class="secondary" name="action" value="reject">Reject</button>
+  </form></td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p>No NILL requests are waiting for approval.</p>{% endif %}
+</section>
 {% elif view=='hold' %}
 {{ back() }}
 <section class="panel stack">
@@ -281,6 +314,7 @@
 </section>
 {% elif view=='record' %}
 {% if sold(register,values) %}<p class="sold-label">NILL — Sold out</p>{% endif %}
+{% if pending_nill and not sold(register,values) %}<p class="notice">{{ 'NILL request awaiting Master approval' if pending_nill.version == row.version else 'Entry changed since the NILL request. Submit a new request.' }}</p>{% endif %}
 {% if row and row.deleted %}<p class="notice">This entry was deleted and can be restored.</p>{% endif %}
 {% if editing %}
 <form method="post" class="panel stack"{% if not row %} id="new-entry"{% endif %}>
@@ -298,33 +332,56 @@
 </section>
 {% endif %}
 {% if not row %}<p class="muted">Press Enter to move to the next field.</p><script defer src="{{ url_for('static',filename='entry.js') }}"></script>{% endif %}
+{% macro entry_fields(group) %}
 <div class="field-grid">
-{% for key,name in columns %}
+{% for key,name in group %}
   {% set kind=field_type(name) %}
   {% set existing=display(values.get(key)) %}
+  {% set heading=name|trim|upper %}
+  {% set label='In Date' if heading in ('DATE','IN DATE') else ('Out Date / NILL date' if heading in ('OUT DATE','NILL DATE','NILL DATE/','OUT DATE / NILL DATE') else labels[key]) %}
   {% if kind=='date' %}
   {% set date=calendar_value(values.get(key)) %}
   <div>
-    <label>{{ labels[key] }}<input type="date" name="v{{ key }}" value="{{ request.form.get('v'~key,date) }}"></label>
+    <label>{{ label }}<input type="date" name="v{{ key }}" value="{{ request.form.get('v'~key,date) }}"></label>
     {% if existing and not date %}
     <small>Saved value {{ existing }}. Pick a date to replace it.</small>
     <label class="check"><input type="checkbox" name="clear{{ key }}" value="1" {% if request.form.get('clear'~key) %}checked{% endif %}> Clear saved value</label>
     {% endif %}
   </div>
   {% else %}
-  <label>{{ labels[key] }}{% if kind=='price' %} (INR, excl. GST){% endif %}<input name="v{{ key }}" value="{{ request.form.get('v'~key,existing) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='price' %}inputmode="decimal"{% endif %}{% if entry_options.get(key) %} list="suggestions-{{ key }}" autocomplete="off"{% endif %}></label>
+  <label>{{ label }}{% if kind=='price' %} (INR, excl. GST){% endif %}<input name="v{{ key }}" value="{{ request.form.get('v'~key,existing) }}" maxlength="{{ 128 if kind=='price' else 32767 }}" {% if kind=='price' %}inputmode="decimal"{% endif %}{% if entry_options.get(key) %} list="suggestions-{{ key }}" autocomplete="off"{% endif %}></label>
   {% if entry_options.get(key) %}<datalist id="suggestions-{{ key }}">{% for option in entry_options[key] %}<option value="{{ option }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
 {% endfor %}
 </div>
+{% endmacro %}
+<fieldset><legend>In Date and stock details</legend>
+{{ entry_fields(incoming|reject('in',purchase)|list) }}
+<h2>Purchase bill</h2>
+{{ entry_fields(purchase) }}
+</fieldset>
+<details class="entry-outgoing" {% if outgoing_open %}open{% endif %}>
+  <summary>Out Date / NILL and sale details <small>Optional</small></summary>
+  {{ entry_fields(outgoing) }}
+</details>
 <div><button type="submit">Save entry</button> {% if confirm_duplicate %}<button type="submit" class="secondary" name="confirm_duplicate" value="{{ confirm_duplicate }}">Save anyway</button> {% endif %}<a class="button secondary" href="{{ url_for('entry',register=register,item=row.id) if row else url_for('register_view',register=register) }}">Cancel</a></div>
 </form>
 {% else %}
-<dl class="panel details-grid">{% for key,name in columns %}<div><dt>{{ labels[key] }}</dt><dd>{{ display(values.get(key)) or '—' }}</dd></div>{% endfor %}</dl>
+{% for title, group in (('In Date and purchase details',incoming),('Out Date / NILL and sale details',outgoing)) %}
+<section class="panel"><h2>{{ title }}</h2>
+<dl class="details-grid">{% for key,name in group %}<div><dt>{{ labels[key] }}</dt><dd>{{ display(values.get(key)) or '—' }}</dd></div>{% endfor %}</dl>
+</section>
+{% endfor %}
 {% if g.role=='Master' and row.source_sheet %}<p class="muted">Workbook source · {{ row.source_sheet }} · row {{ row.source_row }}</p>{% endif %}
 <div class="tools">
 <a class="button secondary" href="{{ url_for('coil_history',register=register,item=row.id) }}">Coil history</a>
 {% if g.role in ('Master','Edit') and not row.deleted %}<a class="button" href="{{ url_for('entry',register=register,item=row.id,edit=1) }}">Edit entry</a>{% endif %}
+{% if g.role in ('Master','Edit') and not row.deleted and not sold(register,values) and (not pending_nill or pending_nill.version != row.version) %}
+<form method="post" action="{{ url_for('mark_nill',register=register,item=row.id) }}">
+{{ csrf() }}<input type="hidden" name="version" value="{{ row.version }}">
+<button class="secondary" name="action" value="request">{{ 'Mark NILL' if g.role=='Master' else 'Request NILL' }}</button>
+</form>
+{% endif %}
 {% if row.deleted or delete_allowed %}
 {% set action='restore' if row.deleted else 'delete' %}
 {% if action=='delete' %}<details class="delete"><summary>Delete entry</summary><p>The Master can restore this entry.</p>{% endif %}

@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS previews (session TEXT PRIMARY KEY, data TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS stock_holds (
  item INTEGER PRIMARY KEY REFERENCES stock(id), customer TEXT NOT NULL, quantity TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS nill_requests (
+ item INTEGER PRIMARY KEY REFERENCES stock(id), version INTEGER NOT NULL, data TEXT NOT NULL,
+ role TEXT NOT NULL, requested_at TEXT NOT NULL, complete_hold INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -73,6 +77,21 @@ def migrate():
     db().executescript(SCHEMA)
     with db():
         db().execute("BEGIN IMMEDIATE")
+        if not db().execute("SELECT 1 FROM settings WHERE key='intake_dates_v1'").fetchone():
+            for register, (_, _, _, _, headings) in LAYOUT.items():
+                if not {"IN DATE", "DATE"}.intersection(headings) and not db().execute(
+                    "SELECT 1 FROM fields WHERE register=? AND upper(trim(name))='IN DATE'", (register,)
+                ).fetchone():
+                    db().execute("INSERT INTO fields(register,name) VALUES (?,?)", (register, "In Date"))
+            db().execute("INSERT INTO settings VALUES ('intake_dates_v1','1')")
+        if not db().execute("SELECT 1 FROM settings WHERE key='out_dates_v1'").fetchone():
+            for register, (_, _, _, _, headings) in LAYOUT.items():
+                if not {"OUT DATE", "NILL DATE/"}.intersection(headings) and not db().execute(
+                    "SELECT 1 FROM fields WHERE register=? AND active=1 AND upper(trim(name)) IN "
+                    "('OUT DATE','NILL DATE','NILL DATE/','OUT DATE / NILL DATE')", (register,)
+                ).fetchone():
+                    db().execute("INSERT INTO fields(register,name) VALUES (?,?)", (register, "Out Date"))
+            db().execute("INSERT INTO settings VALUES ('out_dates_v1','1')")
         if db().execute("SELECT 1 FROM settings WHERE key='bill_fields_v1'").fetchone():
             return
         changes = []
@@ -189,8 +208,16 @@ def error(err):
 
 
 def page(view, title, **values):
-    if view == "record" and values["editing"]:
-        values["entry_options"] = entry_options(values["register"], values["columns"])
+    if view == "record":
+        register, columns = values["register"], values["columns"]
+        incoming, outgoing = entry_sections(register, columns)
+        purchase = [column for column in incoming if (bill_field(column[1]) or "").startswith("Purchase ")]
+        values.update(incoming=incoming, outgoing=outgoing, purchase=purchase)
+        values["outgoing_open"] = any(
+            display(values["values"].get(key)).strip() or request.form.get(f"v{key}", "").strip()
+            or request.form.get(f"clear{key}") for key, _ in outgoing)
+        if values["editing"]:
+            values["entry_options"] = entry_options(register, columns)
     return render_template("page.html", view=view, title=title, roles=ROLES, registers=LAYOUT,
                            display=display, sold=sold, field_type=field_type, bill_field=bill_field,
                            calendar_value=calendar_value, **values)
@@ -250,9 +277,35 @@ def logout():
 def fields(register):
     if register not in LAYOUT:
         abort(404)
-    return [(str(i), "WEIGHT" if name == "WAIGHT" else name) for i,name in enumerate(LAYOUT[register][4])] + [
+    headings = list(LAYOUT[register][4])
+    if register == "GP COIL":
+        headings[5] = "Company"
+    return [(str(i), "WEIGHT" if name == "WAIGHT" else name) for i,name in enumerate(headings)] + [
         (f"c{row['id']}",row["name"]) for row in db().execute(
             "SELECT id,name FROM fields WHERE register=? AND active=1 ORDER BY id",(register,))]
+
+
+OUT_DATE_HEADINGS = {"OUT DATE", "NILL DATE", "NILL DATE/", "OUT DATE / NILL DATE"}
+
+
+def entry_sections(register, columns):
+    coil, status = str(LAYOUT[register][3]), str(LAYOUT[register][2])
+    incoming, outgoing, purchase = [], [], []
+    for column in columns:
+        key, name = column
+        heading = name.strip().upper()
+        bill = bill_field(name) or ""
+        if bill.startswith("Purchase "):
+            purchase.append(column)
+        elif (bill.startswith("Sale ") or bill == "Client Name" or key == status
+              or heading in OUT_DATE_HEADINGS | {"PARTY NAME", "PARTY NAME/ HOLD", "DISPATCH", "CUTTING DATE"}):
+            outgoing.append(column)
+        else:
+            incoming.append(column)
+    incoming.sort(key=lambda column: 0 if column[0] == coil else
+                  1 if column[1].strip().upper() in {"IN DATE", "DATE"} else 2)
+    outgoing.sort(key=lambda column: column[1].strip().upper() not in OUT_DATE_HEADINGS)
+    return incoming + purchase, outgoing
 
 
 def labels(columns):
@@ -413,10 +466,12 @@ def matches_search(data, columns, terms):
     return all(term in text for term in terms)
 
 
-def selection(register, columns, full=False):
+def selection(register, columns, full=False, arguments=None):
+    newest_first = arguments is not None
     rows = [(row["id"],json.loads(row["data"])) for row in db().execute(
         "SELECT id,data FROM stock WHERE register=? AND deleted=0 ORDER BY id",(register,))]
-    arguments = query_arguments(columns)
+    if arguments is None:
+        arguments = query_arguments(columns)
     terms = search_text(arguments.get("q")).split()
     status = arguments.get("status")
     filters = [(key, search_text(arguments[f"f{key}"]), field_type(name))
@@ -435,6 +490,15 @@ def selection(register, columns, full=False):
         ranked.sort(key=lambda row: row[0], reverse=arguments.get("direction")=="desc")
         ranked.sort(key=lambda row: row[0][0])
         rows = [(key,data) for _,key,data in ranked]
+    elif newest_first:
+        date_key = named_columns.get("IN DATE", named_columns.get("DATE"))
+        purchase_key = next((key for key, name in columns if bill_field(name) == "Purchase Bill Date"), None)
+        def intake_order(row):
+            item, data = row
+            date = (recognized_date(display(data.get(date_key))) or
+                    recognized_date(display(data.get(purchase_key))))
+            return (date.date().toordinal() if date else 0, item)
+        rows.sort(key=intake_order, reverse=True)
     return rows
 
 
@@ -442,11 +506,9 @@ def selection(register, columns, full=False):
 @require()
 def register_view(register):
     columns = fields(register)
-    rows = selection(register,columns)
-    current = max(1,request.args.get("page",1,type=int))
-    pages = max(1,(len(rows)+49)//50)
-    current = min(current,pages)
     arguments = query_arguments(columns)
+    arguments.setdefault("status", "unmarked")
+    rows = selection(register, columns, arguments=arguments)
     field_labels = labels(columns)
     filter_labels = {"q": "Search", "status": "Stock status", **{f"f{k}":field_labels[k] for k,_ in columns}}
     active = [(key, label, {"sold":"NILL — Sold out", "unmarked":"Not marked NILL"}.get(arguments[key], arguments[key])
@@ -466,8 +528,8 @@ def register_view(register):
                   if key.isdigit() and name == in_date), len(stock_columns))
     table_columns = [column for column in columns if column[0] == coil_key] + (
         stock_columns[:split] + purchase + stock_columns[split:] + sales)
-    return page("register",register,register=register,columns=table_columns,labels=field_labels,rows=rows[(current-1)*50:current*50],held=held,
-                count=len(rows),current=current,pages=pages,arguments=arguments,active=active)
+    return page("register",register,register=register,columns=table_columns,labels=field_labels,rows=rows,held=held,
+                count=len(rows),arguments=arguments,active=active)
 
 
 @app.get("/register/<register>/export")
@@ -570,6 +632,71 @@ def hold_quantity_field(register, data):
                 for index, heading in enumerate(headings) if heading in {"QTY.", "TON", "WEIGHT", "WAIGHT"})
 
 
+def nill_key(register):
+    index = LAYOUT[register][2]
+    return str(index) if index is not None else "_status"
+
+
+def request_nill(item, version, data, complete_hold=False):
+    db().execute(
+        """INSERT INTO nill_requests(item,version,data,role,requested_at,complete_hold)
+           VALUES (?,?,?,?,?,?) ON CONFLICT(item) DO UPDATE SET version=excluded.version,
+           data=excluded.data, role=excluded.role, requested_at=excluded.requested_at,
+           complete_hold=excluded.complete_hold""",
+        (item, version, encode(data), g.role, datetime.now(timezone.utc).isoformat(), complete_hold))
+    audit("Request NILL", item)
+
+
+@app.get("/nill/approvals")
+@require("Master")
+def nill_approvals():
+    requests = db().execute(
+        """SELECT nill_requests.*, stock.register, stock.data AS live_data, stock.deleted,
+                  stock.version AS live_version
+           FROM nill_requests JOIN stock ON stock.id=nill_requests.item
+           ORDER BY requested_at DESC, item DESC""").fetchall()
+    entries = [(row, display(json.loads(row["live_data"]).get(str(LAYOUT[row["register"]][3]))))
+               for row in requests]
+    return page("nill_approvals", "NILL approvals", entries=entries)
+
+
+@app.post("/register/<register>/entry/<int:item>/nill")
+@require("Master", "Edit")
+def mark_nill(register, item):
+    with db():
+        begin_mutation()
+        row = record(register, item)
+        before = json.loads(row["data"])
+        action = request.form.get("action")
+        pending = db().execute("SELECT * FROM nill_requests WHERE item=?", (item,)).fetchone()
+        if action in {"approve", "reject"}:
+            if g.role != "Master":
+                abort(403)
+            if not pending or request.form.get("version") != str(pending["version"]) or request.form.get("requested_at") != pending["requested_at"]:
+                abort(409, "The request changed. Reload the approval queue.")
+            if action == "reject":
+                db().execute("DELETE FROM nill_requests WHERE item=?", (item,))
+                audit("Reject NILL", item)
+                return redirect(url_for("nill_approvals"))
+        elif action != "request":
+            abort(400)
+        if row["deleted"] or sold(register, before) or request.form.get("version") != str(row["version"]):
+            abort(409, "This entry changed. Review it before marking it NILL.")
+        hold = db().execute("SELECT 1 FROM stock_holds WHERE item=?", (item,)).fetchone()
+        if hold and not (action == "approve" and pending["complete_hold"]):
+            abort(409, "Complete or cancel the hold before marking this entry NILL.")
+        after = json.loads(pending["data"]) if action == "approve" else {**before, nill_key(register): "NILL"}
+        if g.role != "Master":
+            request_nill(item, row["version"], after)
+        else:
+            db().execute("UPDATE stock SET data=?, version=version+1 WHERE id=?", (encode(after), item))
+            if hold:
+                db().execute("DELETE FROM stock_holds WHERE item=?", (item,))
+            db().execute("DELETE FROM nill_requests WHERE item=?", (item,))
+            audit("Approve NILL", item, before, after)
+    return redirect(url_for("nill_approvals") if action == "approve" else url_for("entry", register=register, item=item))
+
+
 @app.route("/register/<register>/entry/<int:item>/hold", methods=["GET", "POST"])
 @require("Master", "Edit")
 def stock_hold(register, item):
@@ -606,8 +733,10 @@ def stock_hold(register, item):
                     remaining = available - quantity
                     data[quantity_key] = int(remaining) if remaining == remaining.to_integral_value() else float(remaining)
                     if remaining == 0:
-                        status = LAYOUT[register][2]
-                        data[str(status) if status is not None else "_status"] = "NILL"
+                        data[nill_key(register)] = "NILL"
+                        if g.role != "Master":
+                            request_nill(item, row["version"], data, complete_hold=True)
+                            return redirect(url_for("entry", register=register, item=item))
                     db().execute("UPDATE stock SET data=? WHERE id=?", (encode(data), item))
                     audit("Complete hold", item, dict(hold), {"remaining": str(remaining)})
                 else:
@@ -687,8 +816,13 @@ def new(register):
             begin_mutation()
             if warning := duplicate_warning(register, columns, values):
                 return warning
+            proposed = values.copy() if sold(register, values) and g.role != "Master" else None
+            if proposed:
+                values.pop(nill_key(register), None)
             cursor = db().execute("INSERT INTO stock(register,data) VALUES (?,?)",(register,encode(values)))
             audit("Create",cursor.lastrowid,after=values)
+            if proposed:
+                request_nill(cursor.lastrowid, 1, proposed)
         return redirect(url_for("entry",register=register,item=cursor.lastrowid))
     return page("record","New entry",register=register,columns=columns,labels=labels(columns),values={},editing=True)
 
@@ -718,14 +852,25 @@ def entry(register,item):
                 key, _ = hold_quantity_field(register, before)
                 if sold(register, after) or hold_quantity_field(register, after)[0] != key or before.get(key) != after.get(key):
                     abort(409, "Complete or cancel the hold before changing the recorded balance or marking this entry NILL.")
+            proposed = None
+            if sold(register, after) and not sold(register, before) and g.role != "Master":
+                proposed = after.copy()
+                status = nill_key(register)
+                if status in before:
+                    after[status] = before[status]
+                else:
+                    after.pop(status, None)
             db().execute("UPDATE stock SET data=?, version=version+1 WHERE id=?",(encode(after),item))
             audit("Edit",item,before,after)
+            if proposed:
+                request_nill(item, row["version"] + 1, proposed)
         return redirect(url_for("entry",register=register,item=item))
     row = record(register,item)
     if row["deleted"] and g.role != "Master":
         abort(404)
     return page("record","Entry details",register=register,columns=columns,labels=labels(columns),
-                values=json.loads(row["data"]),row=row,editing=editing and not row["deleted"],delete_allowed=can_delete())
+                values=json.loads(row["data"]),row=row,editing=editing and not row["deleted"],delete_allowed=can_delete(),
+                pending_nill=db().execute("SELECT version FROM nill_requests WHERE item=?", (item,)).fetchone())
 
 
 @app.post("/register/<register>/entry/<int:item>/<action>")

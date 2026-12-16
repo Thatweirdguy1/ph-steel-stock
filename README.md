@@ -1,14 +1,23 @@
 # PH Steels Stock Registers
 
-A local-first inventory application for viewing, maintaining, and exporting steel stock registers. It uses Flask, SQLite, Jinja, and openpyxl. The desktop interface has searchable column headings and docked controls, and the phone layout uses record cards and an expandable field filter panel.
+Track steel coils from receipt through dispatch, review sold-out stock, and export register data to Excel. PH Steels Stock Registers uses Flask, SQLite, Jinja, and openpyxl.
 
-## Features
+![GP COIL register showing available coils, column filters, and the full-screen table control](docs/screenshots/available-stock.png)
 
-- Eight registers with global search, per-column filters, sorting, and filtered or full-register Excel export.
-- Optional stock and billing fields, with keyboard navigation through new entries.
-- Master, Edit, Create, and View access modes, each with its own password. The audit log records the role responsible for a change.
-- Workbook preview for the initial migration, duplicate-import protection, and a report for rows that need review.
-- Recoverable deletion, stale-edit checks, exact decimal storage for prices, and preservation of leading zeros in bill numbers.
+Screenshots use fictional coil records and bill details.
+
+## Stock workflow
+
+1. **Receive stock.** Enter the coil, In Date, stock specifications, and purchase bill details in **New entry**. Open **Out Date / NILL and sale details** when dispatch or sale information is available.
+2. **Find available coils.** Eight registers open on available stock with the newest In Date first. Search across registers or filter individual columns. **Full screen table** expands the register and keeps filtering within reach.
+3. **Handle sold-out stock.** Editors request NILL from an entry. Master approves or rejects it from **NILL approvals**. **NILL entries** opens the register’s sold-out history.
+4. **Export or review.** Choose columns for a filtered or complete Excel export. The audit history records changes by access role.
+
+| New entry | Sold-out history |
+| --- | --- |
+| ![New-entry form with purchase details and an optional Out Date section](docs/screenshots/new-entry.png) | ![GP COIL NILL archive showing sold-out rows](docs/screenshots/nill-archive.png) |
+
+The app supports Master, Edit, Create, and View access modes. Stock and billing fields are optional. Bill numbers preserve leading zeros, and prices are stored as entered decimal values.
 
 ## Run locally on Windows
 
@@ -26,7 +35,7 @@ Open [the local app](http://127.0.0.1:8765/). Run setup once per database. It pr
 ## Register workflow
 
 - Type above a desktop column heading and press Enter, or open **Field filters** on a phone. Prefix a value with `=` for an exact match. Click a desktop heading to toggle sorting.
-- In **New entry**, Enter advances to the next field and then focuses **Save entry**. Dates use YYYY-MM-DD. Provide prices as decimals and use the same currency and pricing basis across entries.
+- In **New entry**, Enter advances through the open fields and then focuses **Save entry**. Dates use YYYY-MM-DD. Enter prices as decimals and use the same currency and pricing basis across entries.
 - **NILL — Sold out** has an explicit label and a yellow highlight. A row without NILL can still need stock verification.
 - Review the selected columns before downloading Excel. Client Name and Purchase Bill fields start unchecked for exports.
 
