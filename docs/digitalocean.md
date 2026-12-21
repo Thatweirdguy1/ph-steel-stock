@@ -70,6 +70,16 @@ sudo -u phsteels env PH_DB=/var/lib/ph-steels/stock.sqlite3 \
   --output "/var/lib/ph-steels/backups/stock-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
 ```
 
+To automate the application backup every day at 02:00 IST, install and enable the supplied systemd timer. Review the backup directory periodically and retain the snapshots required by the inventory owner.
+
+```bash
+sudo install -m 0644 /opt/ph-steels/src/deploy/ph-steels-backup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ph-steels-backup.timer
+sudo systemctl start ph-steels-backup.service
+sudo systemctl list-timers ph-steels-backup.timer
+```
+
 After the final restore, compare stock and audit counts again and have the owner verify the new link. Keep the original server intact and prevent concurrent writes on both services. If rollback is needed after staff have written to the new service, first reconcile or restore those writes to the original host. Cancel old hosting only after the owner accepts the destination and its recovery procedure.
 
 For later updates, take a backup, fetch and review the new Git revision, install requirements, restart the service and verify the login and registers. The SQLite file stays outside the source checkout.

@@ -1,0 +1,18 @@
+[Unit]
+Description=Consistent PH Steels SQLite backup
+
+[Service]
+Type=oneshot
+User=phsteels
+Group=phsteels
+WorkingDirectory=/opt/ph-steels/src
+StateDirectory=ph-steels
+StateDirectoryMode=0700
+Environment=PH_DB=/var/lib/ph-steels/stock.sqlite3
+UMask=0077
+ExecStartPre=/usr/bin/mkdir -p /var/lib/ph-steels/backups
+ExecStart=/bin/sh -c '/opt/ph-steels/venv/bin/python app.py backup --output /var/lib/ph-steels/backups/stock-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).sqlite3'
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
