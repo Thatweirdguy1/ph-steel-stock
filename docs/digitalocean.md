@@ -53,7 +53,13 @@ curl -fsS -o /dev/null http://127.0.0.1:8765/login
 
 Compare the counts, sold-out values, audit history, hold and approval records with the source snapshot. The service uses the restored role password hashes. Staff sign in again after migration.
 
-## Private browser access
+## Browser access over HTTPS
+
+For a public hostname such as a DuckDNS subdomain, point its DNS A record to the Droplet's public IPv4 address. Keep Waitress listening on loopback and terminate HTTPS with Nginx. The application itself authenticates users through its four access modes. Set the upstream Host to the assigned hostname, overwrite `X-Forwarded-For` with `$remote_addr` and set `X-Forwarded-Proto` to `https`. Enable HTTP-to-HTTPS redirection, an ACME HTTP challenge route, and automatic certificate renewal. The public origin must return the sign-in page for unauthenticated users, and all stock and administrative routes must require the appropriate role.
+
+The [Nginx configuration](../deploy/ph-steels-public.conf) illustrates the direct HTTPS deployment. Substitute your hostname and certificate paths, initially enable only the HTTP server block, obtain a certificate using `certbot certonly --webroot -w /var/www/letsencrypt -d YOUR_HOSTNAME`, then enable the HTTPS block and reload Nginx. Install a certificate renewal deploy hook that reloads Nginx, enable `certbot.timer`, and verify renewal with `certbot renew --dry-run`.
+
+### Optional email-restricted gateway
 
 Use a domain or subdomain administered by the owner. Set up a Cloudflare Access self-hosted application for the exact hostname and grant access only to approved staff email addresses. Configure and validate the Access policy before publishing the tunnel route. Use [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/) with an HTTP origin at `http://127.0.0.1:8765`, preserving the public Host header. Enable [Access token validation at the tunnel](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) for the protected hostname, and use HTTPS for the browser-facing connection. Keep the tunnel credentials outside Git.
 
