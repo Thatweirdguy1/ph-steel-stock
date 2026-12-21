@@ -55,6 +55,8 @@ Use a new path for each snapshot. To check a restore, copy the snapshot to an is
 
 Waitress binds to IPv4 loopback. For staff access, use a same-host HTTPS reverse proxy that preserves the public Host header and overwrites X-Forwarded-For and X-Forwarded-Proto. Set `PH_LOCAL_PROXY=1` and `PH_SECURE_COOKIE=1` in that service environment. Confirm HTTPS and staff roles on a second device before wider use.
 
+For a persistent cloud deployment, follow the [DigitalOcean deployment guide](docs/digitalocean.md), which includes the systemd service, private browser access, database transfer, backup and cutover procedure.
+
 Run `python verify.py` with dependencies installed and the authorized original workbook available locally under the filename expected by `verify.py`. Tests use a temporary SQLite database. Keep workbook data, database files, backups, credentials, and private operational notes outside Git.
 
 ## License

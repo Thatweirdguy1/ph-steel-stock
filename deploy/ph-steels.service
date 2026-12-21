@@ -1,0 +1,26 @@
+[Unit]
+Description=PH Steels Stock Registers
+After=network.target
+
+[Service]
+Type=simple
+User=phsteels
+Group=phsteels
+WorkingDirectory=/opt/ph-steels/src
+StateDirectory=ph-steels
+StateDirectoryMode=0700
+Environment=PH_DB=/var/lib/ph-steels/stock.sqlite3
+Environment=PH_LOCAL_PROXY=1
+Environment=PH_SECURE_COOKIE=1
+ExecStartPre=/usr/bin/test -s /var/lib/ph-steels/stock.sqlite3
+ExecStart=/opt/ph-steels/venv/bin/python app.py serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
