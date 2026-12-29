@@ -216,7 +216,7 @@ def sort_key(value, kind):
                      enumerate(re.split(r"([0-9]{1,128})", text.casefold()))))
 
 
-def export(register, fields, records, selection):
+def export(register, fields, records, selection, quantity_key, total):
     try:
         local = ZoneInfo("Asia/Kolkata")
     except ZoneInfoNotFoundError:
@@ -277,6 +277,14 @@ def export(register, fields, records, selection):
     sheet.row_dimensions[4].height = 32
     sheet.freeze_panes = "A5"
     sheet.auto_filter.ref = f"A4:{letter(len(fields))}{max(4,sheet.max_row)}"
+    footer = sheet.max_row + 1
+    quantity_column = next((i for i, (key, _) in enumerate(fields, 1) if key == quantity_key), 2)
+    label_column = 2 if quantity_column == 1 else 1
+    sheet.cell(footer, label_column, "Total weight")
+    sheet.cell(footer, quantity_column, total).number_format = "0.000#########"
+    for cell in sheet[footer]:
+        cell.font = Font(bold=True, color=navy)
+        cell.fill = PatternFill("solid", fgColor="E4F4FF")
     sheet.print_title_rows = "1:4"
     sheet.print_options.horizontalCentered = True
     sheet.page_setup.orientation = "landscape"

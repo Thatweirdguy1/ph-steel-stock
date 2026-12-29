@@ -490,6 +490,23 @@ def selection(register, columns, full=False, arguments=None):
         ranked.sort(key=lambda row: row[0], reverse=arguments.get("direction")=="desc")
         ranked.sort(key=lambda row: row[0][0])
         rows = [(key,data) for _,key,data in ranked]
+    elif not full and status == "sold":
+        approvals = {item: (time, event_id) for item, time, event_id in db().execute("""
+            SELECT stock.id, audit.time, MAX(audit.id)
+            FROM stock JOIN audit ON audit.target=CAST(stock.id AS TEXT)
+            WHERE stock.register=? AND audit.action='Approve NILL' GROUP BY stock.id
+        """, (register,))}
+        date_keys = [key for key, name in columns if name.strip().upper() in OUT_DATE_HEADINGS]
+        def nill_order(row):
+            item, data = row
+            if item in approvals:
+                return approvals[item]
+            for key in date_keys:
+                date = recognized_date(display(data.get(key)))
+                if date:
+                    return date.date().isoformat(), item
+            return "", item
+        rows.sort(key=nill_order, reverse=True)
     elif newest_first:
         date_key = named_columns.get("IN DATE", named_columns.get("DATE"))
         purchase_key = next((key for key, name in columns if bill_field(name) == "Purchase Bill Date"), None)
@@ -546,13 +563,15 @@ def export_view(register):
     if not included:
         abort(400,"Select at least one export column.")
     full = request.args.get("scope") == "full"
-    data, name = export(register,included,[row for _,row in selection(register,columns,full)],
-                        "Complete register" if full else "Filtered selection")
+    rows = selection(register, columns, full)
+    quantity_key, _, total, _ = stock_quantity(register, rows)
+    data, name = export(register,included,[row for _,row in rows],
+                        "Complete register" if full else "Filtered selection", quantity_key, total)
     return send_file(data,as_attachment=True,download_name=name,
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-def quantity_summary(register, rows):
+def stock_quantity(register, rows):
     key, heading = next((str(i), name) for i, name in enumerate(LAYOUT[register][4])
                         if name in {"QTY.", "TON", "WEIGHT", "WAIGHT"})
     total = Decimal(0)
@@ -564,6 +583,11 @@ def quantity_summary(register, rows):
             missing += 1
         else:
             total += amount
+    return key, heading, total, missing
+
+
+def quantity_summary(register, rows):
+    _, heading, total, missing = stock_quantity(register, rows)
     return dict(quantity_label={"QTY.": "Total quantity", "TON": "Total tonnage"}.get(heading, "Total weight"),
                 total=format(total.normalize(), "f"), missing_quantity=missing)
 
@@ -616,7 +640,7 @@ def coil_history(register, item):
     for event in db().execute(
         """SELECT time,role,action,before,after FROM audit
            WHERE target=? AND action IN ('Create','Import entry','Edit','Delete','Restore',
-                                         'Hold stock','Cancel hold','Complete hold')
+                                         'Hold stock','Cancel hold','Complete hold','Approve NILL')
            ORDER BY id DESC""", (str(item),)
     ):
         changes = []
@@ -751,6 +775,8 @@ def stock_hold(register, item):
                             return redirect(url_for("entry", register=register, item=item))
                     db().execute("UPDATE stock SET data=? WHERE id=?", (encode(data), item))
                     audit("Complete hold", item, dict(hold), {"remaining": str(remaining)})
+                    if remaining == 0:
+                        audit("Approve NILL", item)
                 else:
                     audit("Cancel hold", item, dict(hold))
                 db().execute("DELETE FROM stock_holds WHERE item=?", (item,))
@@ -833,6 +859,8 @@ def new(register):
                 values.pop(nill_key(register), None)
             cursor = db().execute("INSERT INTO stock(register,data) VALUES (?,?)",(register,encode(values)))
             audit("Create",cursor.lastrowid,after=values)
+            if sold(register, values):
+                audit("Approve NILL", cursor.lastrowid)
             if proposed:
                 request_nill(cursor.lastrowid, 1, proposed)
         return redirect(url_for("entry",register=register,item=cursor.lastrowid))
@@ -874,6 +902,8 @@ def entry(register,item):
                     after.pop(status, None)
             db().execute("UPDATE stock SET data=?, version=version+1 WHERE id=?",(encode(after),item))
             audit("Edit",item,before,after)
+            if sold(register, after) and not sold(register, before):
+                audit("Approve NILL", item)
             if proposed:
                 request_nill(item, row["version"] + 1, proposed)
         return redirect(url_for("entry",register=register,item=item))

@@ -120,9 +120,9 @@ def run():
         assert b"Matching entries</dt><dd>0</dd>" in view.get(REGISTER+"?f10=no-such-colour").data
         descending = view.get(REGISTER+"/export?download=1&column=0&column_order=3:desc&status=sold").data
         sold_export = load_workbook(BytesIO(descending)).active
-        assert [r[0] for r in list(sold_export.values)[4:]] == ["00043","00042"]
+        assert [r[0] for r in list(sold_export.values)[4:-1]] == ["00043","00042"]
         assert sold_export["A3"].value == "Yellow rows: NILL — completely sold out, nothing remaining"
-        assert sold_export.max_column == 1
+        assert tuple(cell.value for cell in sold_export[sold_export.max_row]) == ("Total weight", 12)
         item = REGISTER+"/entry/100"
         assert post(create,item,v0="refused",version="1").status_code == 403
         assert post(create,item+"/delete",version="1").status_code == 403
@@ -153,7 +153,11 @@ def run():
             sheet = load_workbook(BytesIO(response.data)).active
             assert list(next(sheet.values))[0] == "PH Steels | PPGL STOCK"
             assert tuple(cell.value for cell in sheet[4]) == LAYOUT["PPGL STOCK"][4]
-            assert [sheet.cell(i,1).value for i in range(5,sheet.max_row+1)] == expected
+            assert [sheet.cell(i,1).value for i in range(5,sheet.max_row)] == expected
+            assert sheet.cell(sheet.max_row,1).value == "Total weight"
+            assert sheet.cell(sheet.max_row,4).value == sum(
+                cell.value for cell in list(sheet.columns)[3][4:-1] if isinstance(cell.value, (int, float))
+            )
             row = 5 if scope=="filtered" else 6
             assert sheet.cell(row,1).number_format == "@"
             assert isinstance(sheet.cell(row,2).value,datetime) and sheet.cell(row,4).value == 3
@@ -306,6 +310,9 @@ def run():
         archive = edit.get(filtered+"&status=sold").data
         assert b"Matching entries</dt><dd>1</dd>" in archive and b"<dd>8</dd>" in archive
         assert b"NILL pending" not in archive
+        archive = edit.get(REGISTER+"?status=sold").data
+        assert archive.index(b"NILL-FIXTURE") < archive.index(b"HOLD-FIXTURE")
+        assert b"Approve NILL" in edit.get(pending_entry+"/history").data
         slit = post(edit,"/register/SLIT%20COIL/new",v0="SLIT-HOLD-FIXTURE",v3="1").location
         assert post(edit,slit+"/hold",version="1",action="hold",customer="Fixture Customer",quantity="1").status_code == 302
         assert post(master,slit+"/hold",version="2",action="complete").status_code == 302
