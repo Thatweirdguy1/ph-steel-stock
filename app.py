@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS nill_requests (
  item INTEGER PRIMARY KEY REFERENCES stock(id), version INTEGER NOT NULL, data TEXT NOT NULL,
  role TEXT NOT NULL, requested_at TEXT NOT NULL, complete_hold INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS deletion_requests (
+ item INTEGER PRIMARY KEY REFERENCES stock(id), version INTEGER NOT NULL,
+ role TEXT NOT NULL, requested_at TEXT NOT NULL
+);
 """
 
 
@@ -316,11 +320,6 @@ def labels(columns):
             for key,name in columns}
 
 
-def can_delete():
-    allowed = db().execute("SELECT value FROM settings WHERE key='edit_delete'").fetchone()
-    return g.role == "Master" or (g.role == "Edit" and allowed and allowed["value"] == "1")
-
-
 @app.get("/")
 @require()
 def home():
@@ -545,6 +544,8 @@ def register_view(register):
         "SELECT item FROM stock_holds JOIN stock ON stock.id=item WHERE register=?", (register,))}
     pending = {row["item"] for row in db().execute(
         "SELECT item FROM nill_requests JOIN stock ON stock.id=item WHERE register=?", (register,))}
+    pending_delete = {row["item"] for row in db().execute(
+        "SELECT item FROM deletion_requests JOIN stock ON stock.id=item WHERE register=?", (register,))}
     coil_key = str(LAYOUT[register][3])
     bill_order = {name: index for index, name in enumerate(BILL_FIELDS)}
     purchase = sorted((column for column in columns if (bill_field(column[1]) or "").startswith("Purchase ")),
@@ -558,7 +559,8 @@ def register_view(register):
     table_columns = [column for column in columns if column[0] == coil_key] + (
         stock_columns[:split] + purchase + stock_columns[split:] + sales)
     return page("register",register,register=register,columns=table_columns,labels=field_labels,rows=rows,held=held,
-                count=len(rows),arguments=arguments,active=active,pending=pending,archive=archive,approved_at=approved_at,
+                count=len(rows),arguments=arguments,active=active,pending=pending,pending_delete=pending_delete,
+                archive=archive,approved_at=approved_at,
                 **quantity_summary(register, rows))
 
 
@@ -650,7 +652,8 @@ def coil_history(register, item):
     for event in db().execute(
         """SELECT time,role,action,before,after FROM audit
            WHERE target=? AND action IN ('Create','Import entry','Edit','Delete','Restore',
-                                         'Hold stock','Cancel hold','Complete hold','Approve NILL')
+                                         'Hold stock','Cancel hold','Complete hold','Approve NILL',
+                                         'Request deletion','Reject deletion')
            ORDER BY id DESC""", (str(item),)
     ):
         changes = []
@@ -688,8 +691,9 @@ def request_nill(item, version, data, complete_hold=False):
 
 
 @app.get("/nill/approvals")
+@app.get("/approvals")
 @require("Master")
-def nill_approvals():
+def approvals():
     requests = db().execute(
         """SELECT nill_requests.*, stock.register, stock.data AS live_data, stock.deleted,
                   stock.version AS live_version,
@@ -697,7 +701,13 @@ def nill_approvals():
            FROM nill_requests JOIN stock ON stock.id=nill_requests.item
            ORDER BY requested_at DESC, item DESC""").fetchall()
     entries = [(row, json.loads(row["live_data"])) for row in requests]
-    return page("nill_approvals", "NILL approvals", entries=entries)
+    deletions = db().execute(
+        """SELECT deletion_requests.*, stock.register, stock.data, stock.version AS live_version,
+                  EXISTS(SELECT 1 FROM stock_holds WHERE item=stock.id) AS held
+           FROM deletion_requests JOIN stock ON stock.id=deletion_requests.item
+           ORDER BY requested_at DESC, item DESC""").fetchall()
+    return page("approvals", "Approvals", entries=entries,
+                deletions=[(row, json.loads(row["data"])) for row in deletions])
 
 
 @app.post("/register/<register>/entry/<int:item>/nill")
@@ -717,7 +727,7 @@ def mark_nill(register, item):
             if action == "reject":
                 db().execute("DELETE FROM nill_requests WHERE item=?", (item,))
                 audit("Reject NILL", item)
-                return redirect(url_for("nill_approvals"))
+                return redirect(url_for("approvals", _anchor="nill-approvals"))
         elif action != "request":
             abort(400)
         reviewed_version = request.form.get("version")
@@ -740,7 +750,7 @@ def mark_nill(register, item):
                 db().execute("DELETE FROM stock_holds WHERE item=?", (item,))
             db().execute("DELETE FROM nill_requests WHERE item=?", (item,))
             audit("Approve NILL", item, before, after)
-    return redirect(url_for("nill_approvals") if action == "approve" else url_for("entry", register=register, item=item))
+    return redirect(url_for("approvals", _anchor="nill-approvals") if action == "approve" else url_for("entry", register=register, item=item))
 
 
 @app.route("/register/<register>/entry/<int:item>/hold", methods=["GET", "POST"])
@@ -921,29 +931,49 @@ def entry(register,item):
     if row["deleted"] and g.role != "Master":
         abort(404)
     return page("record","Entry details",register=register,columns=columns,labels=labels(columns),
-                values=json.loads(row["data"]),row=row,editing=editing and not row["deleted"],delete_allowed=can_delete(),
+                values=json.loads(row["data"]),row=row,editing=editing and not row["deleted"],
+                pending_delete=db().execute("SELECT 1 FROM deletion_requests WHERE item=?", (item,)).fetchone(),
                 pending_nill=db().execute("SELECT version FROM nill_requests WHERE item=?", (item,)).fetchone())
 
 
 @app.post("/register/<register>/entry/<int:item>/<action>")
-@require("Master","Edit")
+@require("Master","Edit","Create")
 def change_deleted(register,item,action):
-    if action not in ("delete","restore"):
+    if action not in {"delete", "restore", "approve-delete", "reject-delete"}:
         abort(404)
+    if action != "delete" and g.role != "Master":
+        abort(403)
+    decision = action in {"approve-delete", "reject-delete"}
+    queue = url_for("approvals", _anchor="deletion-approvals")
     with db():
         begin_mutation()
-        if (action=="restore" and g.role!="Master") or (action=="delete" and not can_delete()):
-            abort(403)
         row = record(register,item)
-        deleted = action=="delete"
+        pending = db().execute("SELECT * FROM deletion_requests WHERE item=?", (item,)).fetchone()
+        if decision:
+            if not pending or request.form.get("requested_at") != pending["requested_at"]:
+                abort(409, "The deletion request changed. Reload the approval queue.")
+            if action == "reject-delete":
+                db().execute("DELETE FROM deletion_requests WHERE item=?", (item,))
+                audit("Reject deletion", item)
+                return redirect(queue)
+        deleted = action != "restore"
         if bool(row["deleted"])==deleted or str(row["version"])!=request.form.get("version"):
             abort(409,"This entry changed. Reopen it before continuing.")
         if deleted and db().execute("SELECT 1 FROM stock_holds WHERE item=?", (item,)).fetchone():
             abort(409, "Complete or cancel the hold before deleting this entry.")
+        if g.role != "Master":
+            if not pending:
+                db().execute("INSERT INTO deletion_requests VALUES (?,?,?,?)",
+                             (item, row["version"], g.role, datetime.now(timezone.utc).isoformat()))
+                audit("Request deletion", item)
+            return redirect(url_for("entry", register=register, item=item))
         db().execute("UPDATE stock SET deleted=?, version=version+1 WHERE id=?",(deleted,item))
         data = json.loads(row["data"])
-        audit(action.title(),item,{"deleted":not deleted,"data":data},{"deleted":deleted,"data":data})
-    return redirect(url_for("register_view",register=register))
+        audit("Delete" if deleted else "Restore",item,{"deleted":not deleted,"data":data},{"deleted":deleted,"data":data})
+        if deleted:
+            db().execute("DELETE FROM deletion_requests WHERE item=?", (item,))
+            db().execute("DELETE FROM nill_requests WHERE item=?", (item,))
+    return redirect(queue if decision else url_for("register_view",register=register))
 
 
 @app.route("/admin",methods=["GET","POST"])
@@ -962,11 +992,6 @@ def admin():
                 db().execute("UPDATE roles SET password=? WHERE name=?",(generate_password_hash(password),role))
                 db().execute("DELETE FROM sessions WHERE role=?",(role,))
                 audit("Change password",role)
-            elif action=="settings":
-                before = bool(can_delete_for_edit())
-                after = request.form.get("allow")=="1"
-                db().execute("INSERT OR REPLACE INTO settings VALUES ('edit_delete',?)",(str(int(after)),))
-                audit("Change deletion grant","Edit",before,after)
             elif action=="add_field":
                 register = request.form.get("register")
                 name = request.form.get("name","").strip()
@@ -995,14 +1020,9 @@ def admin():
             else:
                 abort(400)
         return redirect(url_for("login" if action=="password" and role=="Master" else "admin"))
-    return page("admin","Master settings",allow=can_delete_for_edit(),
+    return page("admin","Master settings",
                 custom=db().execute("SELECT * FROM fields ORDER BY register,id").fetchall(),
                 trash=db().execute("SELECT id,register,data FROM stock WHERE deleted=1 ORDER BY id DESC").fetchall())
-
-
-def can_delete_for_edit():
-    value = db().execute("SELECT value FROM settings WHERE key='edit_delete'").fetchone()
-    return value and value["value"]=="1"
 
 
 @app.get("/audit")

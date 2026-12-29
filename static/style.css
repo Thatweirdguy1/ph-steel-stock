@@ -169,10 +169,17 @@ tbody tr:last-child > * { border-bottom: 0; }
 .register-metrics dt { color: var(--muted); font-weight: 650; }
 .register-metrics dd { margin: 0; font-size: clamp(1.25rem, 2.5vw, 1.8rem); }
 .register-metrics .quantity-note { font-size: .8rem; font-weight: 400; }
-.pending-nill-label { display: inline-block; border-radius: .4rem; padding: .12rem .4rem; background: #fbd4da; color: #8b2035; font-size: .8rem; font-weight: 700; white-space: nowrap; }
-.register-glass .register-table tbody tr.pending-nill { --pane: #ffebee; --pinned: #ffdee4; --pane-edge: #edbbc4; }
-.register-glass .register-table tbody tr.pending-nill:is(:hover, :focus-within) { --pane: #ffdde3; --pinned: #ffd1da; }
-.register-glass .record-card.pending-nill { background: #ffebee; border-color: #edbbc4; }
+.pending-nill, .pending-nill-label {
+  --pending-surface: #dff5f1; --pending-pinned: #c8ebe3; --pending-edge: #8dc8ba; --pending-ink: #12594f;
+}
+.pending-delete, .pending-delete-label {
+  --pending-surface: #ffebee; --pending-pinned: #ffdee4; --pending-edge: #edbbc4; --pending-ink: #8b2035;
+}
+:is(.pending-nill-label, .pending-delete-label) {
+  display: inline-block; border-radius: .4rem; padding: .12rem .4rem;
+  background: var(--pending-pinned); color: var(--pending-ink);
+  font-size: .8rem; font-weight: 700; white-space: nowrap;
+}
 .colour-chart { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
 .colour-chart li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3rem, 2fr) auto; align-items: center; gap: .75rem; overflow-wrap: anywhere; }
 .colour-chart meter { width: 100%; height: 1.25rem; }
@@ -540,6 +547,15 @@ button, .button, aside a, .record-card a { transition: background-color .16s, bo
 .register-glass .register-table tbody tr.held { --pane: #e8defb; --pinned: #dfcff8; --pane-edge: #c6adee; }
 .register-glass .register-table tbody tr.held:hover,
 .register-glass .register-table tbody tr.held:focus-within { --pane: #dfcff8; --pinned: #d9c3f6; }
+.register-glass .register-table tbody tr:is(.pending-nill, .pending-delete) {
+  --pane: var(--pending-surface); --pinned: var(--pending-pinned); --pane-edge: var(--pending-edge);
+}
+.register-glass .register-table tbody tr:is(.pending-nill, .pending-delete):is(:hover, :focus-within) {
+  --pane: var(--pending-pinned); --pinned: var(--pending-pinned);
+}
+.register-glass .record-card:is(.pending-nill, .pending-delete) {
+  background: var(--pending-surface); border-color: var(--pending-edge);
+}
 .register-glass .hold-action, .register-glass .register-table .coil .hold-action {
   display: inline-flex; align-items: center; flex: none; margin: 0; padding: .2rem .4rem;
   border-radius: .4rem; font: 700 .75rem/1.25 system-ui, sans-serif; white-space: nowrap; text-decoration: none;

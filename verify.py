@@ -125,12 +125,24 @@ def run():
         assert tuple(cell.value for cell in sold_export[sold_export.max_row]) == ("Total weight", 12)
         item = REGISTER+"/entry/100"
         assert post(create,item,v0="refused",version="1").status_code == 403
-        assert post(create,item+"/delete",version="1").status_code == 403
-        assert post(edit,item+"/delete",version="1").status_code == 403
+        assert post(view,item+"/delete",version="1").status_code == 403
+        assert post(create,item+"/delete",version="1").status_code == 302
+        queue = master.get("/approvals").data
+        assert b"Deletion requests" in queue and b"NILL requests" in queue
+        assert b"Approve deletion" in queue and b"Reject deletion" in queue
+        token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
+        assert post(create,item+"/approve-delete",version="1",requested_at=token).status_code == 403
+        assert post(edit,item+"/reject-delete",version="1",requested_at=token).status_code == 403
+        assert b"Deletion pending" in view.get(REGISTER+"?q=00042&status=sold").data
+        assert view.get(item).status_code == 200
+        assert post(master,item+"/reject-delete",version="1",requested_at=token).status_code == 302
+        assert b"Deletion pending" not in view.get(REGISTER+"?q=00042&status=sold").data
         assert post(edit,item,v3="3",version="1").status_code == 302
         assert post(edit,item,v3="9",version="1").status_code == 409
-        assert post(master,"/admin",action="settings",allow="1").status_code == 302
         assert post(edit,item+"/delete",version="2").status_code == 302
+        replacement = re.search(rb'name="requested_at" value="([^"]+)"', master.get("/approvals").data)[1].decode()
+        assert post(master,item+"/approve-delete",version="2",requested_at=token).status_code == 409
+        assert post(master,item+"/approve-delete",version="2",requested_at=replacement).status_code == 302
         assert view.get(item).status_code == 404
         assert view.get(item+"/history").status_code == 404
         assert b"0 matching entries" in view.get("/?q=00042").data
@@ -299,6 +311,14 @@ def run():
         table = edit.get(filtered).data
         assert b'class="pending-nill"' in table and b"NILL pending" in table
         assert b"Matching entries</dt><dd>1</dd>" in table and b"<dd>7</dd>" in table
+        assert post(create, pending_entry+"/delete", version="1").status_code == 302
+        table = edit.get(filtered).data
+        assert b'class="pending-delete"' in table and b"Deletion pending" in table and b"NILL pending" in table
+        queue = master.get("/approvals").data
+        deletion_token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
+        assert b"Approve deletion" in queue and b"Approve NILL" in queue
+        assert post(master, pending_entry+"/reject-delete", requested_at=deletion_token).status_code == 302
+        assert b'class="pending-nill"' in edit.get(filtered).data
         queue = master.get("/nill/approvals").data
         token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
         assert post(edit, pending_entry, version="1", v3="8").status_code == 302
