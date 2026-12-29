@@ -312,6 +312,10 @@ def run():
         assert b"NILL pending" not in archive
         archive = edit.get(REGISTER+"?status=sold").data
         assert archive.index(b"NILL-FIXTURE") < archive.index(b"HOLD-FIXTURE")
+        assert archive.count(b"NILL approved at") > 1
+        assert re.search(rb'<time datetime="[^"]+\+05:30">\d{2} \w{3} \d{4}, \d{2}:\d{2}:\d{2} IST</time>', archive)
+        assert b"Not recorded" in archive
+        assert b"NILL approved at" not in edit.get(REGISTER).data
         assert b"Approve NILL" in edit.get(pending_entry+"/history").data
         slit = post(edit,"/register/SLIT%20COIL/new",v0="SLIT-HOLD-FIXTURE",v3="1").location
         assert post(edit,slit+"/hold",version="1",action="hold",customer="Fixture Customer",quantity="1").status_code == 302

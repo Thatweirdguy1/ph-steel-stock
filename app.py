@@ -1,7 +1,7 @@
 import argparse
 from collections import Counter
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from functools import wraps
 from getpass import getpass
@@ -466,7 +466,15 @@ def matches_search(data, columns, terms):
     return all(term in text for term in terms)
 
 
-def selection(register, columns, full=False, arguments=None):
+def nill_approvals_by_item(register):
+    return {item: (time, event_id) for item, time, event_id in db().execute("""
+        SELECT stock.id, audit.time, MAX(audit.id)
+        FROM stock JOIN audit ON audit.target=CAST(stock.id AS TEXT)
+        WHERE stock.register=? AND audit.action='Approve NILL' GROUP BY stock.id
+    """, (register,))}
+
+
+def selection(register, columns, full=False, arguments=None, approvals=None):
     newest_first = arguments is not None
     rows = [(row["id"],json.loads(row["data"])) for row in db().execute(
         "SELECT id,data FROM stock WHERE register=? AND deleted=0 ORDER BY id",(register,))]
@@ -491,11 +499,8 @@ def selection(register, columns, full=False, arguments=None):
         ranked.sort(key=lambda row: row[0][0])
         rows = [(key,data) for _,key,data in ranked]
     elif not full and status == "sold":
-        approvals = {item: (time, event_id) for item, time, event_id in db().execute("""
-            SELECT stock.id, audit.time, MAX(audit.id)
-            FROM stock JOIN audit ON audit.target=CAST(stock.id AS TEXT)
-            WHERE stock.register=? AND audit.action='Approve NILL' GROUP BY stock.id
-        """, (register,))}
+        if approvals is None:
+            approvals = nill_approvals_by_item(register)
         date_keys = [key for key, name in columns if name.strip().upper() in OUT_DATE_HEADINGS]
         def nill_order(row):
             item, data = row
@@ -525,7 +530,12 @@ def register_view(register):
     columns = fields(register)
     arguments = query_arguments(columns)
     arguments.setdefault("status", "unmarked")
-    rows = selection(register, columns, arguments=arguments)
+    archive = arguments["status"] == "sold"
+    approvals = nill_approvals_by_item(register) if archive else {}
+    rows = selection(register, columns, arguments=arguments, approvals=approvals)
+    ist = timezone(timedelta(hours=5, minutes=30), "IST")
+    approved_at = {item: datetime.fromisoformat(time).astimezone(ist)
+                   for item, (time, _) in approvals.items()}
     field_labels = labels(columns)
     filter_labels = {"q": "Search", "status": "Stock status", **{f"f{k}":field_labels[k] for k,_ in columns}}
     active = [(key, label, {"sold":"NILL — Sold out", "unmarked":"Not marked NILL"}.get(arguments[key], arguments[key])
@@ -548,7 +558,7 @@ def register_view(register):
     table_columns = [column for column in columns if column[0] == coil_key] + (
         stock_columns[:split] + purchase + stock_columns[split:] + sales)
     return page("register",register,register=register,columns=table_columns,labels=field_labels,rows=rows,held=held,
-                count=len(rows),arguments=arguments,active=active,pending=pending,
+                count=len(rows),arguments=arguments,active=active,pending=pending,archive=archive,approved_at=approved_at,
                 **quantity_summary(register, rows))
 
 
