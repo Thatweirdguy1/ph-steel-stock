@@ -123,6 +123,10 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def india_time(value):
+    return datetime.fromisoformat(value).astimezone(timezone(timedelta(hours=5, minutes=30), "IST"))
+
+
 def encode(value):
     return json.dumps(value, ensure_ascii=False, default=str, allow_nan=False)
 
@@ -212,6 +216,10 @@ def error(err):
 
 
 def page(view, title, **values):
+    if g.get("role") == "Master":
+        values["pending_approval_count"] = db().execute("""
+            SELECT (SELECT COUNT(*) FROM deletion_requests) + (SELECT COUNT(*) FROM nill_requests)
+        """).fetchone()[0]
     if view == "record":
         register, columns = values["register"], values["columns"]
         incoming, outgoing = entry_sections(register, columns)
@@ -532,9 +540,7 @@ def register_view(register):
     archive = arguments["status"] == "sold"
     approvals = nill_approvals_by_item(register) if archive else {}
     rows = selection(register, columns, arguments=arguments, approvals=approvals)
-    ist = timezone(timedelta(hours=5, minutes=30), "IST")
-    approved_at = {item: datetime.fromisoformat(time).astimezone(ist)
-                   for item, (time, _) in approvals.items()}
+    approved_at = {item: india_time(time) for item, (time, _) in approvals.items()}
     field_labels = labels(columns)
     filter_labels = {"q": "Search", "status": "Stock status", **{f"f{k}":field_labels[k] for k,_ in columns}}
     active = [(key, label, {"sold":"NILL — Sold out", "unmarked":"Not marked NILL"}.get(arguments[key], arguments[key])
@@ -700,14 +706,14 @@ def approvals():
                   EXISTS(SELECT 1 FROM stock_holds WHERE item=stock.id) AS held
            FROM nill_requests JOIN stock ON stock.id=nill_requests.item
            ORDER BY requested_at DESC, item DESC""").fetchall()
-    entries = [(row, json.loads(row["live_data"])) for row in requests]
+    entries = [(row, json.loads(row["live_data"]), india_time(row["requested_at"])) for row in requests]
     deletions = db().execute(
         """SELECT deletion_requests.*, stock.register, stock.data, stock.version AS live_version,
                   EXISTS(SELECT 1 FROM stock_holds WHERE item=stock.id) AS held
            FROM deletion_requests JOIN stock ON stock.id=deletion_requests.item
            ORDER BY requested_at DESC, item DESC""").fetchall()
     return page("approvals", "Approvals", entries=entries,
-                deletions=[(row, json.loads(row["data"])) for row in deletions])
+                deletions=[(row, json.loads(row["data"]), india_time(row["requested_at"])) for row in deletions])
 
 
 @app.post("/register/<register>/entry/<int:item>/nill")

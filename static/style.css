@@ -53,6 +53,8 @@ button:hover, .button:hover { background: var(--sky-hover); }
 }
 .top .tools > a { color: var(--muted); padding: .4rem .3rem; text-decoration: none; font-size: .9rem; font-weight: 650; }
 .top .tools > a:hover, .top .tools > a[aria-current] { color: var(--sky); }
+.top .approvals-link { display: inline-flex; align-items: center; gap: .35rem; }
+.approval-count { min-width: 1.5em; padding: .06em .4em; border-radius: 1em; background: var(--sky-soft); color: var(--sky); text-align: center; }
 .brand { display: flex; align-items: center; gap: .8rem; color: var(--ink); font-weight: 800; letter-spacing: .08em; text-decoration: none; }
 .brand small { display: block; margin-top: .15rem; color: var(--muted); font-size: .65rem; font-weight: 600; letter-spacing: .13em; }
 .mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 9px; background: #f1f7ff; }

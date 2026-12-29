@@ -317,8 +317,13 @@ def run():
         queue = master.get("/approvals").data
         deletion_token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
         assert b"Approve deletion" in queue and b"Approve NILL" in queue
+        assert b"Approvals, 2 pending" in queue
+        assert queue.count(b'<th scope="col">Requested at</th>') == 2
+        assert len(re.findall(rb'<time datetime="[^"]+\+05:30">[^<]+ IST</time>', queue)) == 2
         assert post(master, pending_entry+"/reject-delete", requested_at=deletion_token).status_code == 302
         assert b'class="pending-nill"' in edit.get(filtered).data
+        assert b"Approvals, 1 pending" in master.get(filtered).data
+        assert b"approval-count" not in edit.get(filtered).data
         queue = master.get("/nill/approvals").data
         token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
         assert post(edit, pending_entry, version="1", v3="8").status_code == 302

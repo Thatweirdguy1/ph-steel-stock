@@ -37,13 +37,16 @@
   </details>
 {% endmacro %}
 {% macro back() %}<a class="subtle" href="{{ url_for('register_view',register=register) }}">← {{ register }}</a>{% endmacro %}
+{% macro timestamp(value) %}
+  {% if value %}<time datetime="{{ value.isoformat() }}">{{ value.strftime('%d %b %Y, %H:%M:%S') }} IST</time>{% else %}<span>Not recorded</span>{% endif %}
+{% endmacro %}
 {% macro register_links() %}{% for reg in registers %}<a href="{{ url_for('register_view',register=reg) }}" {% if register==reg %}aria-current="page"{% endif %}>{{ reg }}</a>{% endfor %}{% endmacro %}
 <header class="top">
   <a class="brand" href="{{ url_for('home') }}"><span class="mark"><img src="{{ url_for('static',filename='ph-steels.png') }}" alt="" width="36" height="36"></span><span>PH STEELS<small>STOCK REGISTERS</small></span></a>
   <div class="tools">
     <button class="secondary theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle dark mode" hidden><span class="theme-sun" aria-hidden="true">☀︎</span><span class="theme-moon" aria-hidden="true">☾</span></button>
     {% if g.role %}
-    {% if g.role=='Master' %}<a href="{{ url_for('approvals') }}" {% if view=='approvals' %}aria-current="page"{% endif %}>Approvals</a>{% endif %}
+    {% if g.role=='Master' %}<a class="approvals-link" href="{{ url_for('approvals') }}" aria-label="Approvals, {{ pending_approval_count }} pending" {% if view=='approvals' %}aria-current="page"{% endif %}>Approvals <span class="approval-count" aria-hidden="true">{{ pending_approval_count }}</span></a>{% endif %}
     {% if g.role=='Master' %}<a href="{{ url_for('import_view') }}" {% if view=='import' %}aria-current="page"{% endif %}>Import</a><a href="{{ url_for('admin') }}" {% if view in ('admin','audit','field_confirm') %}aria-current="page"{% endif %}>Settings</a>{% endif %}
     <span class="role">{{ g.role }}</span>
     <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="dark">Sign out</button></form>
@@ -210,9 +213,6 @@
   <button class="secondary" type="submit">Apply column filters</button>
 </form>
 {% set coil_key='1' if register=='CR COIL' else '0' %}
-{% macro approval_time(value) %}
-  {% if value %}<time datetime="{{ value.isoformat() }}">{{ value.strftime('%d %b %Y, %H:%M:%S') }} IST</time>{% else %}<span>Not recorded</span>{% endif %}
-{% endmacro %}
 <div class="table-wrap register-table" tabindex="0" role="region" aria-label="{{ register }} entries">
 <table><thead><tr>{% for key,name in columns %}
 {% set sorted = arguments.get('sort')==key %}
@@ -223,7 +223,7 @@
 </th>{% endfor %}{% if archive %}<th scope="col">NILL approved at</th>{% endif %}<th scope="col">Entry</th></tr></thead>
 <tbody>{% for item,data in rows %}<tr class="{{ 'pending-delete' if item in pending_delete else ('sold' if sold(register,data) else ('pending-nill' if item in pending else ('held' if item in held else ''))) }}">
 {% for key,name in columns %}{% if key==coil_key %}{% set coil=display(data.get(key)) %}<th scope="row" class="coil"><div class="coil-actions"><a href="{{ url_for('entry',register=register,item=item) }}" aria-label="{{ 'Open entry ' ~ coil if coil.strip() else 'Open entry without coil number, record ' ~ item }}">{{ coil if coil.strip() else 'No coil number' }}</a>{% if item in pending_delete %}<span class="pending-delete-label">Deletion pending</span>{% endif %}{% if sold(register,data) %}<span class="sold-label">NILL — Sold out</span>{% else %}{% if item in pending %}<span class="pending-nill-label">NILL pending</span>{% endif %}{{ hold_control(register,item,data,item in held) }}{% endif %}</div></th>{% else %}<td class="{{ bill_indent(name) }}">{{ display(data.get(key)) }}</td>{% endif %}{% endfor %}
-{% if archive %}<td>{{ approval_time(approved_at.get(item)) }}</td>{% endif %}
+{% if archive %}<td>{{ timestamp(approved_at.get(item)) }}</td>{% endif %}
 <td class="entry-cell"><a href="{{ url_for('entry',register=register,item=item) }}">Open</a></td>
 </tr>{% endfor %}</tbody></table></div>
 {% if rows %}
@@ -234,7 +234,7 @@
   <a href="{{ url_for('entry',register=register,item=item) }}" aria-label="{{ 'Open entry ' ~ coil if coil else 'Open entry without coil number, record ' ~ item }}">
     <div class="card-title"><strong>{{ coil or 'No coil number' }}</strong>{% if item in pending_delete %}<span class="pending-delete-label">Deletion pending</span>{% endif %}{% if sold(register,data) %}<span class="sold-label">NILL — Sold out</span>{% elif item in pending %}<span class="pending-nill-label">NILL pending</span>{% endif %}<span class="card-arrow" aria-hidden="true">›</span></div>
     <dl class="card-specs">
-    {% if archive %}<div><dt>NILL approved at</dt><dd>{{ approval_time(approved_at.get(item)) }}</dd></div>{% endif %}
+    {% if archive %}<div><dt>NILL approved at</dt><dd>{{ timestamp(approved_at.get(item)) }}</dd></div>{% endif %}
     {% for key,name in columns if name in ('SIZE', 'WEIGHT', 'QTY.', 'TON', 'COLOUR') and display(data.get(key)).strip() %}
       <div><dt>{{ labels[key] }}</dt><dd>{{ display(data.get(key)) }}</dd></div>
     {% endfor %}
@@ -285,9 +285,9 @@
 <h2>Deletion requests</h2>
 {% if deletions %}
 <div class="table-wrap"><table>
-<thead><tr><th scope="col">Register</th><th scope="col">Coil</th><th scope="col">Request</th><th scope="col">Decision</th></tr></thead>
+<thead><tr><th scope="col">Register</th><th scope="col">Coil</th><th scope="col">Request</th><th scope="col">Requested at</th><th scope="col">Decision</th></tr></thead>
 <tbody>
-{% for pending, data in deletions %}
+{% for pending, data, requested_at in deletions %}
 {% set coil = display(data.get('1' if pending.register=='CR COIL' else '0')) %}
 <tr>
   <td>{{ pending.register }}</td>
@@ -296,6 +296,7 @@
     {% if pending.held %}<p class="muted">Complete or cancel the hold before approving deletion.</p>
     {% elif pending.live_version != pending.version %}<p class="muted">The entry was edited. Open it to review the current details before approving deletion.</p>{% endif %}
   </td>
+  <td>{{ timestamp(requested_at) }}</td>
   <td><form method="post" class="tools" action="{{ url_for('change_deleted',register=pending.register,item=pending.item,action='approve-delete') }}">
     {{ csrf() }}
     <input type="hidden" name="version" value="{{ pending.live_version }}">
@@ -312,9 +313,9 @@
 <h2>NILL requests</h2>
 {% if entries %}
 <div class="table-wrap"><table>
-<thead><tr><th scope="col">Register</th><th scope="col">Coil</th><th scope="col">Request</th><th scope="col">Decision</th></tr></thead>
+<thead><tr><th scope="col">Register</th><th scope="col">Coil</th><th scope="col">Request</th><th scope="col">Requested at</th><th scope="col">Decision</th></tr></thead>
 <tbody>
-{% for pending, data in entries %}
+{% for pending, data, requested_at in entries %}
 {% set coil = display(data.get('1' if pending.register=='CR COIL' else '0')) %}
 {% set stale = pending.live_version != pending.version %}
 {% set closed = pending.deleted or sold(pending.register,data) %}
@@ -327,6 +328,7 @@
     {% elif blocked %}<p class="muted">The hold needs review. Ask for a fresh request after reviewing the hold.</p>
     {% elif stale %}<p class="muted">The coil was edited after this request. Open the coil to review its latest details before approving NILL.</p>{% endif %}
   </td>
+  <td>{{ timestamp(requested_at) }}</td>
   <td><form method="post" class="tools" action="{{ url_for('mark_nill',register=pending.register,item=pending.item) }}">
     {{ csrf() }}
     <input type="hidden" name="version" value="{{ pending.version }}">
