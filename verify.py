@@ -108,16 +108,16 @@ def run():
         assert b'value="sold" selected' in combined and b'Clear filters' in combined
         assert b'name="q" type="search" value=""' in combined
         assert b"Total quantity</dt><dd>2</dd>" in view.get(REGISTER+"/summary?q=00042&status=sold").data
-        assert b"1 matching entry" in view.get(REGISTER+"?q=00042&f3=2&status=sold").data
-        assert b"1 matching entry" in view.get(REGISTER+"?status=unmarked").data
+        assert b"Matching entries</dt><dd>1</dd>" in view.get(REGISTER+"?q=00042&f3=2&status=sold").data
+        assert b"Matching entries</dt><dd>1</dd>" in view.get(REGISTER+"?status=unmarked").data
         assert b"NILL" in view.get(REGISTER+"?status=sold").data
-        assert b"2 matching entries" in view.get(REGISTER+"?f10=+gRaPhItE+&status=sold").data
+        assert b"Matching entries</dt><dd>2</dd>" in view.get(REGISTER+"?f10=+gRaPhItE+&status=sold").data
         exact = view.get(REGISTER+"?status=all&f10=%3DGraphite&f3=%3D10.00&column_order=3:desc").data
-        assert b"1 matching entry" in exact and b'aria-sort="descending"' in exact
-        assert b"0 matching entries" in view.get(REGISTER+"?q=00042+GRAPHITE").data
-        assert b"1 matching entry" in view.get(REGISTER+"?status=sold&q=00042+GRAPHITE").data
+        assert b"Matching entries</dt><dd>1</dd>" in exact and b'aria-sort="descending"' in exact
+        assert b"Matching entries</dt><dd>0</dd>" in view.get(REGISTER+"?q=00042+GRAPHITE").data
+        assert b"Matching entries</dt><dd>1</dd>" in view.get(REGISTER+"?status=sold&q=00042+GRAPHITE").data
         assert b"Search COLOUR column" in view.get(REGISTER+"?f10=no-such-colour").data
-        assert b"0 matching entries" in view.get(REGISTER+"?f10=no-such-colour").data
+        assert b"Matching entries</dt><dd>0</dd>" in view.get(REGISTER+"?f10=no-such-colour").data
         descending = view.get(REGISTER+"/export?download=1&column=0&column_order=3:desc&status=sold").data
         sold_export = load_workbook(BytesIO(descending)).active
         assert [r[0] for r in list(sold_export.values)[4:]] == ["00043","00042"]
@@ -181,7 +181,7 @@ def run():
                                                f"v{client_name}":"Fixture buyer"}).status_code == 302
         assert post(create,REGISTER+"/new",**{f"v{number}":"000/AB-11",f"v{price}":"123456789012345.6789",
                                                f"v{client_name}":"Fixture buyer"}).status_code == 302
-        assert b"1 matching entry" in view.get(REGISTER+f"?q=000/AB-9&f{client_name}=buyer&f{price}=0.00").data
+        assert b"Matching entries</dt><dd>1</dd>" in view.get(REGISTER+f"?q=000/AB-9&f{client_name}=buyer&f{price}=0.00").data
         download = view.get(REGISTER+f"/export?download=1&q=Fixture+buyer&sort={price}&direction=desc"
                             f"&column={number}&column={day}&column={price}")
         bill_sheet = load_workbook(BytesIO(download.data)).active
@@ -239,12 +239,12 @@ def run():
         assert b"Coil number already exists" in warning.data
         assert b"Open coil 00043 (entry 101)" in warning.data and b"edit=1" not in warning.data
         assert b'value="250"' in warning.data
-        assert b"1 matching entry" in create.get(REGISTER+"?status=all&f0=%3D00043").data
+        assert b"Matching entries</dt><dd>1</dd>" in create.get(REGISTER+"?status=all&f0=%3D00043").data
         edit_warning = post(edit, REGISTER+"/entry/102", version="1", v0="00043")
         assert edit_warning.status_code == 409 and b"edit=1" in edit_warning.data
         confirm = re.search(rb'name="confirm_duplicate" value="([a-f0-9]+)"', warning.data)[1].decode()
         assert post(create, REGISTER+"/new", v0="00043", v3="250", confirm_duplicate=confirm).status_code == 302
-        assert b"2 matching entries" in create.get(REGISTER+"?status=all&f0=%3D00043").data
+        assert b"Matching entries</dt><dd>2</dd>" in create.get(REGISTER+"?status=all&f0=%3D00043").data
         assert create.get("/find-stock?register=INVALID").status_code == 400
         assert post(create,REGISTER+"/new",v0="ORDER-FIT",v2=".50x1220",v3="5",v10="Blue").status_code == 302
         assert post(create,REGISTER+"/new",v0="ORDER-ALT",v2=".51×1225",v3="6",v10="Graphite").status_code == 302
@@ -288,6 +288,24 @@ def run():
         token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
         assert post(master,held_entry+"/nill",version="6",requested_at=token,action="approve").status_code == 302
         assert b"NILL \xe2\x80\x94 Sold out" in edit.get(held_entry).data
+        pending_entry = post(edit, REGISTER+"/new", v0="NILL-FIXTURE", v3="7").location
+        nill = pending_entry+"/nill"
+        assert post(edit, nill, version="1", action="request").status_code == 302
+        filtered = REGISTER+"?q=NILL-FIXTURE"
+        table = edit.get(filtered).data
+        assert b'class="pending-nill"' in table and b"NILL pending" in table
+        assert b"Matching entries</dt><dd>1</dd>" in table and b"<dd>7</dd>" in table
+        queue = master.get("/nill/approvals").data
+        token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
+        assert post(edit, pending_entry, version="1", v3="8").status_code == 302
+        approval = dict(version="1", requested_at=token, action="approve")
+        assert post(master, nill, reviewed_version="1", **approval).status_code == 409
+        assert b"Approve NILL on current entry" in master.get("/nill/approvals").data
+        assert post(master, nill, reviewed_version="2", **approval).status_code == 302
+        assert b"Matching entries</dt><dd>0</dd>" in edit.get(filtered).data
+        archive = edit.get(filtered+"&status=sold").data
+        assert b"Matching entries</dt><dd>1</dd>" in archive and b"<dd>8</dd>" in archive
+        assert b"NILL pending" not in archive
         slit = post(edit,"/register/SLIT%20COIL/new",v0="SLIT-HOLD-FIXTURE",v3="1").location
         assert post(edit,slit+"/hold",version="1",action="hold",customer="Fixture Customer",quantity="1").status_code == 302
         assert post(master,slit+"/hold",version="2",action="complete").status_code == 302

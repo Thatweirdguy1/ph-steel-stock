@@ -164,6 +164,15 @@ tbody tr:last-child > * { border-bottom: 0; }
 .details-grid dt { font-weight: 670; font-size: .82rem; color: var(--muted); }
 .details-grid dd { margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .summary-metrics dd { font-size: clamp(1.4rem, 3vw, 2.4rem); font-weight: 750; }
+.register-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 0 0 1rem; }
+.register-metrics > div { border: 1px solid var(--line); border-radius: .8rem; background: var(--surface); padding: .55rem .8rem; }
+.register-metrics dt { font-weight: 650; }
+.register-metrics dd { margin: 0; font-size: clamp(1.25rem, 2.5vw, 1.8rem); }
+.register-metrics .quantity-note { font-size: .8rem; font-weight: 400; }
+.pending-nill-label { display: inline-block; border-radius: .4rem; padding: .12rem .4rem; background: #fbd4da; color: #8b2035; font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.register-glass .register-table tbody tr.pending-nill { --pane: #ffebee; --pinned: #ffdee4; --pane-edge: #edbbc4; }
+.register-glass .register-table tbody tr.pending-nill:is(:hover, :focus-within) { --pane: #ffdde3; --pinned: #ffd1da; }
+.register-glass .record-card.pending-nill { background: #ffebee; border-color: #edbbc4; }
 .colour-chart { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
 .colour-chart li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3rem, 2fr) auto; align-items: center; gap: .75rem; overflow-wrap: anywhere; }
 .colour-chart meter { width: 100%; height: 1.25rem; }

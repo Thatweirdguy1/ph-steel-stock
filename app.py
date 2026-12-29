@@ -516,6 +516,8 @@ def register_view(register):
               for key,label in filter_labels.items() if key in arguments]
     held = {row["item"] for row in db().execute(
         "SELECT item FROM stock_holds JOIN stock ON stock.id=item WHERE register=?", (register,))}
+    pending = {row["item"] for row in db().execute(
+        "SELECT item FROM nill_requests JOIN stock ON stock.id=item WHERE register=?", (register,))}
     coil_key = str(LAYOUT[register][3])
     bill_order = {name: index for index, name in enumerate(BILL_FIELDS)}
     purchase = sorted((column for column in columns if (bill_field(column[1]) or "").startswith("Purchase ")),
@@ -529,7 +531,8 @@ def register_view(register):
     table_columns = [column for column in columns if column[0] == coil_key] + (
         stock_columns[:split] + purchase + stock_columns[split:] + sales)
     return page("register",register,register=register,columns=table_columns,labels=field_labels,rows=rows,held=held,
-                count=len(rows),arguments=arguments,active=active)
+                count=len(rows),arguments=arguments,active=active,pending=pending,
+                **quantity_summary(register, rows))
 
 
 @app.get("/register/<register>/export")
@@ -549,6 +552,22 @@ def export_view(register):
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+def quantity_summary(register, rows):
+    key, heading = next((str(i), name) for i, name in enumerate(LAYOUT[register][4])
+                        if name in {"QTY.", "TON", "WEIGHT", "WAIGHT"})
+    total = Decimal(0)
+    missing = 0
+    for _, data in rows:
+        value = data.get(key)
+        amount = Decimal(str(value)) if type(value) in (int, float) else price_decimal(display(value).strip())
+        if amount is None or not amount.is_finite():
+            missing += 1
+        else:
+            total += amount
+    return dict(quantity_label={"QTY.": "Total quantity", "TON": "Total tonnage"}.get(heading, "Total weight"),
+                total=format(total.normalize(), "f"), missing_quantity=missing)
+
+
 @app.get("/register/<register>/summary")
 @require()
 def register_summary(register):
@@ -559,36 +578,23 @@ def register_summary(register):
                       for key, value in arguments.items())
     filtered = has_filters and request.args.get("scope") != "full"
     headings = LAYOUT[register][4]
-    quantity_index, quantity_label = next(
-        (str(index), name) for index, name in enumerate(headings)
-        if name in {"QTY.", "TON", "WEIGHT", "WAIGHT"}
-    )
     colour_index = str(headings.index("COLOUR")) if "COLOUR" in headings else None
     colours = Counter()
     colour_labels = {}
-    total = Decimal(0)
-    count = sold_count = missing_quantity = 0
-    for _, data in selection(register, columns, full=not filtered):
-        count += 1
+    rows = selection(register, columns, full=not filtered)
+    sold_count = 0
+    for _, data in rows:
         sold_count += sold(register, data)
-        value = data.get(quantity_index)
-        amount = Decimal(str(value)) if type(value) in (int, float) else price_decimal(display(value).strip())
-        if amount is None or not amount.is_finite():
-            missing_quantity += 1
-        else:
-            total += amount
         if colour_index is not None:
             colour = data.get(colour_index)
             key = search_text(colour)
             colour_labels.setdefault(key, " ".join(display(colour).split()) or "Unspecified")
             colours[key] += 1
     chart = [(colour_labels[key], colours[key]) for key in sorted(colours, key=lambda key: (-colours[key], not key, key))]
-    return page("summary", f"{register} summary", register=register, count=count, sold_count=sold_count,
+    return page("summary", f"{register} summary", register=register, count=len(rows), sold_count=sold_count,
                 arguments=arguments, columns=columns, labels=labels(columns), has_filters=has_filters, filtered=filtered,
                 tracks_nill=True, tracks_colour=colour_index is not None,
-                quantity_label={"QTY.": "Total quantity", "TON": "Total tonnage"}.get(quantity_label, "Total weight"),
-                total=format(total.normalize(), "f"), missing_quantity=missing_quantity, chart=chart,
-                chart_max=max(colours.values(), default=1))
+                chart=chart, chart_max=max(colours.values(), default=1), **quantity_summary(register, rows))
 
 
 def record(register, item):
@@ -652,11 +658,11 @@ def request_nill(item, version, data, complete_hold=False):
 def nill_approvals():
     requests = db().execute(
         """SELECT nill_requests.*, stock.register, stock.data AS live_data, stock.deleted,
-                  stock.version AS live_version
+                  stock.version AS live_version,
+                  EXISTS(SELECT 1 FROM stock_holds WHERE item=stock.id) AS held
            FROM nill_requests JOIN stock ON stock.id=nill_requests.item
            ORDER BY requested_at DESC, item DESC""").fetchall()
-    entries = [(row, display(json.loads(row["live_data"]).get(str(LAYOUT[row["register"]][3]))))
-               for row in requests]
+    entries = [(row, json.loads(row["live_data"])) for row in requests]
     return page("nill_approvals", "NILL approvals", entries=entries)
 
 
@@ -680,12 +686,18 @@ def mark_nill(register, item):
                 return redirect(url_for("nill_approvals"))
         elif action != "request":
             abort(400)
-        if row["deleted"] or sold(register, before) or request.form.get("version") != str(row["version"]):
+        reviewed_version = request.form.get("version")
+        if action == "approve":
+            reviewed_version = request.form.get("reviewed_version", reviewed_version)
+        if row["deleted"] or sold(register, before) or reviewed_version != str(row["version"]):
             abort(409, "This entry changed. Review it before marking it NILL.")
         hold = db().execute("SELECT 1 FROM stock_holds WHERE item=?", (item,)).fetchone()
-        if hold and not (action == "approve" and pending["complete_hold"]):
+        complete_hold = action == "approve" and pending["complete_hold"]
+        if complete_hold and (not hold or pending["version"] != row["version"]):
+            abort(409, "The hold changed. Ask for a fresh hold completion request.")
+        if hold and not complete_hold:
             abort(409, "Complete or cancel the hold before marking this entry NILL.")
-        after = json.loads(pending["data"]) if action == "approve" else {**before, nill_key(register): "NILL"}
+        after = json.loads(pending["data"]) if complete_hold else {**before, nill_key(register): "NILL"}
         if g.role != "Master":
             request_nill(item, row["version"], after)
         else:

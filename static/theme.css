@@ -116,3 +116,7 @@
 }
 [data-theme="dark"] .loading-row span { background: var(--line); }
 [data-theme="dark"] .loading-announcement:not(:empty) { background: var(--surface); color: var(--ink); border-color: var(--sky-line); }
+[data-theme="dark"] .pending-nill-label { background: #663342; color: #ffd9e0; }
+[data-theme="dark"] .register-glass .register-table tbody tr.pending-nill { --pane: #412830; --pinned: #4f2d38; --pane-edge: #764451; }
+[data-theme="dark"] .register-glass .register-table tbody tr.pending-nill:is(:hover, :focus-within) { --pane: #50313b; --pinned: #603542; }
+[data-theme="dark"] .register-glass .record-card.pending-nill { background: #412830; border-color: #764451; }
