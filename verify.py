@@ -1,11 +1,13 @@
 from datetime import datetime
 from io import BytesIO
 import json
+import os
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from openpyxl import Workbook, load_workbook
+from werkzeug.security import generate_password_hash
 
 from app import ROLES, SCHEMA, app, db, digest, fields, migrate, setup
 from workbook import BILL_FIELDS, LAYOUT, bill_field, parse_workbook
@@ -28,6 +30,7 @@ def post(client, url, **values):
 
 
 def run():
+    os.environ["PH_DELETE_PASSWORD_HASH"] = generate_password_hash("6061")
     with TemporaryDirectory(ignore_cleanup_errors=True) as work:
         app.config.update(DB=str(Path(work)/"check.sqlite3"),TESTING=True)
         with app.app_context():
@@ -55,6 +58,23 @@ def run():
         number, day, price, client_name = (bill[heading] for heading in
             ("Sale Bill Number","Sale Bill Date","Sale Bill Price","Client Name"))
         master,view,create,edit = [login(role) for role in ROLES]
+        remembered = app.test_client()
+        signed_in = remembered.post("/login", data={"role":"View","password":PASSWORDS["View"],"remember":"1"})
+        assert "Max-Age=2592000" in signed_in.headers["Set-Cookie"]
+        assert view.get_cookie("ph_session").max_age is None
+        assert post(remembered, "/logout").status_code == 302
+        assert remembered.get_cookie("ph_session") is None
+        order_url = REGISTER+"/column-order"
+        assert post(edit, order_url).status_code == 403
+        with app.app_context():
+            keys = [key for key,_ in fields("PPGL STOCK")]
+        assert post(master, order_url, column=["0", "0"]).status_code == 400
+        order = ["3", "0"] + [key for key in keys if key not in {"3","0"}]
+        assert post(master, order_url, column=order).status_code == 302
+        header = view.get(REGISTER).data.split(b"<thead>", 1)[1]
+        assert header.index(b"Sort QTY.") < header.index(b"Sort COIL NO.")
+        assert post(master, order_url).status_code == 302
+
         assert b"Search all registers" in view.get("/").data
         assert b"New entry" not in view.get("/").data
         assert all(name.encode() in view.get("/").data for name in LAYOUT)
@@ -126,23 +146,12 @@ def run():
         item = REGISTER+"/entry/100"
         assert post(create,item,v0="refused",version="1").status_code == 403
         assert post(view,item+"/delete",version="1").status_code == 403
-        assert post(create,item+"/delete",version="1").status_code == 302
-        queue = master.get("/approvals").data
-        assert b"Deletion requests" in queue and b"NILL requests" in queue
-        assert b"Approve deletion" in queue and b"Reject deletion" in queue
-        token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
-        assert post(create,item+"/approve-delete",version="1",requested_at=token).status_code == 403
-        assert post(edit,item+"/reject-delete",version="1",requested_at=token).status_code == 403
-        assert b"Deletion pending" in view.get(REGISTER+"?q=00042&status=sold").data
+        assert post(create,item+"/delete",version="1").status_code == 403
         assert view.get(item).status_code == 200
-        assert post(master,item+"/reject-delete",version="1",requested_at=token).status_code == 302
-        assert b"Deletion pending" not in view.get(REGISTER+"?q=00042&status=sold").data
         assert post(edit,item,v3="3",version="1").status_code == 302
         assert post(edit,item,v3="9",version="1").status_code == 409
-        assert post(edit,item+"/delete",version="2").status_code == 302
-        replacement = re.search(rb'name="requested_at" value="([^"]+)"', master.get("/approvals").data)[1].decode()
-        assert post(master,item+"/approve-delete",version="2",requested_at=token).status_code == 409
-        assert post(master,item+"/approve-delete",version="2",requested_at=replacement).status_code == 302
+        assert post(edit,item+"/delete",version="1",delete_password="6061").status_code == 409
+        assert post(edit,item+"/delete",version="2",delete_password="6061").status_code == 302
         assert view.get(item).status_code == 404
         assert view.get(item+"/history").status_code == 404
         assert b"0 matching entries" in view.get("/?q=00042").data
@@ -306,12 +315,15 @@ def run():
         assert b"NILL \xe2\x80\x94 Sold out" in edit.get(held_entry).data
         pending_entry = post(edit, REGISTER+"/new", v0="NILL-FIXTURE", v3="7").location
         nill = pending_entry+"/nill"
-        assert post(edit, nill, version="1", action="request").status_code == 302
+        assert post(edit, nill, version="1", action="request").status_code == 400
+        assert post(edit, nill, version="1", action="request", units_removed="7").status_code == 302
         filtered = REGISTER+"?q=NILL-FIXTURE"
         table = edit.get(filtered).data
         assert b'class="pending-nill"' in table and b"NILL pending" in table
         assert b"Matching entries</dt><dd>1</dd>" in table and b"<dd>7</dd>" in table
-        assert post(create, pending_entry+"/delete", version="1").status_code == 302
+        with app.app_context(), db():
+            db().execute("INSERT INTO deletion_requests VALUES (?,?,?,?)",
+                         (int(pending_entry.rsplit("/",1)[1]), 1, "Create", "2026-12-01T00:00:00+00:00"))
         table = edit.get(filtered).data
         assert b'class="pending-delete"' in table and b"Deletion pending" in table and b"NILL pending" in table
         queue = master.get("/approvals").data
@@ -327,7 +339,7 @@ def run():
         queue = master.get("/nill/approvals").data
         token = re.search(rb'name="requested_at" value="([^"]+)"', queue)[1].decode()
         assert post(edit, pending_entry, version="1", v3="8").status_code == 302
-        approval = dict(version="1", requested_at=token, action="approve")
+        approval = dict(version="1", requested_at=token, action="approve", remarks="Verified against dispatch")
         assert post(master, nill, reviewed_version="1", **approval).status_code == 409
         assert b"Approve NILL on current entry" in master.get("/nill/approvals").data
         assert post(master, nill, reviewed_version="2", **approval).status_code == 302
@@ -341,7 +353,14 @@ def run():
         assert re.search(rb'<time datetime="[^"]+\+05:30">\d{2} \w{3} \d{4}, \d{2}:\d{2}:\d{2} IST</time>', archive)
         assert b"Not recorded" in archive
         assert b"NILL approved at" not in edit.get(REGISTER).data
-        assert b"Approve NILL" in edit.get(pending_entry+"/history").data
+        history = edit.get(pending_entry+"/history").data
+        assert b"Approve NILL" in history and b"Verified against dispatch" in history and b"Quantity removed" in history
+        denied = post(edit, REGISTER+"/new", v0="NILL-DENIED", v3="5").location
+        assert post(edit, denied+"/nill", version="1", action="request", units_removed="2").status_code == 302
+        token = re.search(rb'name="requested_at" value="([^"]+)"', master.get("/approvals").data)[1].decode()
+        assert post(master, denied+"/nill", version="1", requested_at=token, action="reject", remarks="Recount required").status_code == 302
+        assert b"Recount required" in edit.get(denied+"/history").data
+        assert b"NILL pending" not in edit.get(REGISTER+"?q=NILL-DENIED").data
         slit = post(edit,"/register/SLIT%20COIL/new",v0="SLIT-HOLD-FIXTURE",v3="1").location
         assert post(edit,slit+"/hold",version="1",action="hold",customer="Fixture Customer",quantity="1").status_code == 302
         assert post(master,slit+"/hold",version="2",action="complete").status_code == 302

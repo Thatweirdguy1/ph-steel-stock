@@ -16,6 +16,7 @@ import unicodedata
 
 from flask import Flask, abort, g, redirect, render_template, request, send_file, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+from column_order import ordered_columns, save_column_order
 
 from workbook import (BAD_TEXT, BILL_FIELDS, LAYOUT, NUMBER, bill_field, display, export,
                       field_type, parse_workbook, price_decimal, recognized_date, sold, sort_key)
@@ -51,7 +52,7 @@ CREATE TABLE IF NOT EXISTS stock_holds (
 );
 CREATE TABLE IF NOT EXISTS nill_requests (
  item INTEGER PRIMARY KEY REFERENCES stock(id), version INTEGER NOT NULL, data TEXT NOT NULL,
- role TEXT NOT NULL, requested_at TEXT NOT NULL, complete_hold INTEGER NOT NULL DEFAULT 0
+ role TEXT NOT NULL, requested_at TEXT NOT NULL, complete_hold INTEGER NOT NULL DEFAULT 0, units_removed TEXT
 );
 CREATE TABLE IF NOT EXISTS deletion_requests (
  item INTEGER PRIMARY KEY REFERENCES stock(id), version INTEGER NOT NULL,
@@ -81,6 +82,8 @@ def migrate():
     db().executescript(SCHEMA)
     with db():
         db().execute("BEGIN IMMEDIATE")
+        if "units_removed" not in {row["name"] for row in db().execute("PRAGMA table_info(nill_requests)")}:
+            db().execute("ALTER TABLE nill_requests ADD COLUMN units_removed TEXT")
         if not db().execute("SELECT 1 FROM settings WHERE key='intake_dates_v1'").fetchone():
             for register, (_, _, _, _, headings) in LAYOUT.items():
                 if not {"IN DATE", "DATE"}.intersection(headings) and not db().execute(
@@ -260,6 +263,8 @@ def login():
     if not match or not password_valid(password) or not check_password_hash(match["password"],password):
         return page("login", "Sign in", ready=True, message="Access mode or password is incorrect."), 401
     token = secrets.token_urlsafe(32)
+    remembered = request.form.get("remember") == "1"
+    session_age = 30*24*60*60 if remembered else SESSION_AGE
     with db():
         db().execute("BEGIN IMMEDIATE")
         if db().execute("SELECT password FROM roles WHERE name=?", (role,)).fetchone()["password"] != match["password"]:
@@ -269,9 +274,10 @@ def login():
         db().execute("DELETE FROM previews WHERE session NOT IN (SELECT id FROM sessions)")
         if g.session:
             db().execute("DELETE FROM sessions WHERE id=?", (g.session["id"],))
-        db().execute("INSERT INTO sessions VALUES (?,?,?,?)", (digest(token),role,secrets.token_urlsafe(32),stamp+SESSION_AGE))
+        db().execute("INSERT INTO sessions VALUES (?,?,?,?)", (digest(token),role,secrets.token_urlsafe(32),stamp+session_age))
     response = redirect(url_for("home"))
-    response.set_cookie("ph_session",token,httponly=True,secure=app.config["SECURE_COOKIE"],samesite="Strict",max_age=SESSION_AGE)
+    response.set_cookie("ph_session",token,httponly=True,secure=app.config["SECURE_COOKIE"],samesite="Strict",
+                        max_age=session_age if remembered else None)
     return response
 
 
@@ -564,10 +570,25 @@ def register_view(register):
                   if key.isdigit() and name == in_date), len(stock_columns))
     table_columns = [column for column in columns if column[0] == coil_key] + (
         stock_columns[:split] + purchase + stock_columns[split:] + sales)
+    table_columns = ordered_columns(db(), register, table_columns)
     return page("register",register,register=register,columns=table_columns,labels=field_labels,rows=rows,held=held,
                 count=len(rows),arguments=arguments,active=active,pending=pending,pending_delete=pending_delete,
                 archive=archive,approved_at=approved_at,
                 **quantity_summary(register, rows))
+
+
+@app.post("/register/<register>/column-order")
+@require("Master")
+def change_column_order(register):
+    columns = fields(register)
+    with db():
+        begin_mutation()
+        try:
+            order = save_column_order(db(), register, columns, request.form.getlist("column"))
+        except ValueError as exc:
+            abort(400, str(exc))
+        audit("Change column order", register, after=[key for key, _ in order])
+    return redirect(url_for("register_view", register=register))
 
 
 @app.get("/register/<register>/export")
@@ -658,7 +679,7 @@ def coil_history(register, item):
     for event in db().execute(
         """SELECT time,role,action,before,after FROM audit
            WHERE target=? AND action IN ('Create','Import entry','Edit','Delete','Restore',
-                                         'Hold stock','Cancel hold','Complete hold','Approve NILL',
+                                         'Hold stock','Cancel hold','Complete hold','Approve NILL','Reject NILL','Request NILL',
                                          'Request deletion','Reject deletion')
            ORDER BY id DESC""", (str(item),)
     ):
@@ -667,6 +688,10 @@ def coil_history(register, item):
             before, after = json.loads(event["before"]), json.loads(event["after"])
             changes = [(names[key], display(before.get(key)), display(after.get(key)))
                        for key, _ in columns if before.get(key) != after.get(key)]
+        elif event["action"] in {"Request NILL", "Approve NILL", "Reject NILL"}:
+            details = json.loads(event["after"]) or {}
+            changes = [(label, "", details[key]) for key, label in
+                       (("units_removed", "Quantity removed"), ("remarks", "Master remarks")) if details.get(key)]
         events.append((event["time"], event["role"], event["action"], changes))
     return page("coil_history", "Coil history", register=register, item=item,
                 coil=display(json.loads(row["data"]).get(str(LAYOUT[register][3]))), events=events)
@@ -686,14 +711,22 @@ def nill_key(register):
     return str(index) if index is not None else "_status"
 
 
-def request_nill(item, version, data, complete_hold=False):
+def nill_units():
+    quantity = price_decimal(request.form.get("units_removed", ""))
+    if quantity is None or quantity <= 0:
+        abort(400, "Enter a positive quantity removed for the NILL request.")
+    return format(quantity, "f")
+
+
+def request_nill(item, version, data, complete_hold=False, units_removed=None):
+    units_removed = units_removed if units_removed is not None else nill_units()
     db().execute(
-        """INSERT INTO nill_requests(item,version,data,role,requested_at,complete_hold)
-           VALUES (?,?,?,?,?,?) ON CONFLICT(item) DO UPDATE SET version=excluded.version,
+        """INSERT INTO nill_requests(item,version,data,role,requested_at,complete_hold,units_removed)
+           VALUES (?,?,?,?,?,?,?) ON CONFLICT(item) DO UPDATE SET version=excluded.version,
            data=excluded.data, role=excluded.role, requested_at=excluded.requested_at,
-           complete_hold=excluded.complete_hold""",
-        (item, version, encode(data), g.role, datetime.now(timezone.utc).isoformat(), complete_hold))
-    audit("Request NILL", item)
+           complete_hold=excluded.complete_hold, units_removed=excluded.units_removed""",
+        (item, version, encode(data), g.role, datetime.now(timezone.utc).isoformat(), complete_hold, units_removed))
+    audit("Request NILL", item, after={"units_removed": units_removed})
 
 
 @app.get("/nill/approvals")
@@ -730,9 +763,13 @@ def mark_nill(register, item):
                 abort(403)
             if not pending or request.form.get("version") != str(pending["version"]) or request.form.get("requested_at") != pending["requested_at"]:
                 abort(409, "The request changed. Reload the approval queue.")
+            remarks = request.form.get("remarks", "").strip()
+            if len(remarks) > 500 or BAD_TEXT.search(remarks):
+                abort(400, "Enter up to 500 characters for the remarks.")
+            decision_details = {"units_removed": pending["units_removed"], "remarks": remarks}
             if action == "reject":
                 db().execute("DELETE FROM nill_requests WHERE item=?", (item,))
-                audit("Reject NILL", item)
+                audit("Reject NILL", item, after=decision_details)
                 return redirect(url_for("approvals", _anchor="nill-approvals"))
         elif action != "request":
             abort(400)
@@ -755,7 +792,7 @@ def mark_nill(register, item):
             if hold:
                 db().execute("DELETE FROM stock_holds WHERE item=?", (item,))
             db().execute("DELETE FROM nill_requests WHERE item=?", (item,))
-            audit("Approve NILL", item, before, after)
+            audit("Approve NILL", item, before, {"data": after, **decision_details} if action == "approve" else after)
     return redirect(url_for("approvals", _anchor="nill-approvals") if action == "approve" else url_for("entry", register=register, item=item))
 
 
@@ -797,7 +834,7 @@ def stock_hold(register, item):
                     if remaining == 0:
                         data[nill_key(register)] = "NILL"
                         if g.role != "Master":
-                            request_nill(item, row["version"], data, complete_hold=True)
+                            request_nill(item, row["version"], data, complete_hold=True, units_removed=hold["quantity"])
                             return redirect(url_for("entry", register=register, item=item))
                     db().execute("UPDATE stock SET data=? WHERE id=?", (encode(data), item))
                     audit("Complete hold", item, dict(hold), {"remaining": str(remaining)})
@@ -949,6 +986,26 @@ def change_deleted(register,item,action):
         abort(404)
     if action != "delete" and g.role != "Master":
         abort(403)
+    if action in {"delete", "approve-delete"}:
+        password_hash = os.getenv("PH_DELETE_PASSWORD_HASH")
+        if not password_hash:
+            abort(503, "The deletion password is not configured.")
+        supplied = request.form.get("delete_password", "")
+        stamp = int(time.time())
+        with db():
+            begin_mutation()
+            attempt = db().execute("SELECT count FROM attempts WHERE ip='delete-password' AND reset>?", (stamp,)).fetchone()
+            if attempt and attempt["count"] >= 10:
+                abort(429, "Too many deletion password attempts. Try again in 15 minutes.")
+            valid = len(supplied) == 4 and supplied.isascii() and supplied.isdecimal() and check_password_hash(password_hash, supplied)
+            if valid:
+                db().execute("DELETE FROM attempts WHERE ip='delete-password'")
+            else:
+                db().execute("""INSERT INTO attempts VALUES ('delete-password',?,1)
+                    ON CONFLICT(ip) DO UPDATE SET count=CASE WHEN reset<=? THEN 1 ELSE count+1 END,
+                    reset=CASE WHEN reset<=? THEN excluded.reset ELSE reset END""", (stamp+900, stamp, stamp))
+        if not valid:
+            abort(403, "The deletion password is incorrect.")
     decision = action in {"approve-delete", "reject-delete"}
     queue = url_for("approvals", _anchor="deletion-approvals")
     with db():
@@ -967,12 +1024,6 @@ def change_deleted(register,item,action):
             abort(409,"This entry changed. Reopen it before continuing.")
         if deleted and db().execute("SELECT 1 FROM stock_holds WHERE item=?", (item,)).fetchone():
             abort(409, "Complete or cancel the hold before deleting this entry.")
-        if g.role != "Master":
-            if not pending:
-                db().execute("INSERT INTO deletion_requests VALUES (?,?,?,?)",
-                             (item, row["version"], g.role, datetime.now(timezone.utc).isoformat()))
-                audit("Request deletion", item)
-            return redirect(url_for("entry", register=register, item=item))
         db().execute("UPDATE stock SET deleted=?, version=version+1 WHERE id=?",(deleted,item))
         data = json.loads(row["data"])
         audit("Delete" if deleted else "Restore",item,{"deleted":not deleted,"data":data},{"deleted":deleted,"data":data})

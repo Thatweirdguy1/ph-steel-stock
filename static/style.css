@@ -152,9 +152,9 @@ tbody tr:last-child > * { border-bottom: 0; }
 .coil a, .register-table td { font-variant-numeric: tabular-nums; }
 .coil a { font-family: Consolas, "Cascadia Mono", monospace; }
 @media (min-width: 761px) {
-  .register-table th:first-child { position: sticky; left: 0; box-shadow: 1px 0 var(--line); }
+  .register-table tr > :first-child { position: sticky; left: 0; box-shadow: 1px 0 var(--line); }
   .register-table thead th:first-child { z-index: 3; }
-  .register-table tbody th:first-child { background: var(--row); z-index: 1; }
+  .register-table tbody tr > :first-child { background: var(--row); z-index: 1; }
 }
 .sold-label {
   display: inline-block; color: var(--sold-ink); background: var(--sold-fill); border: 1px solid var(--sold-line);

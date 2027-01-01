@@ -10,7 +10,8 @@ Screenshots use fictional coil records and bill details.
 
 1. **Receive stock.** Enter the coil, In Date, stock specifications, and purchase bill details in **New entry**. Open **Out Date / NILL and sale details** when dispatch or sale information is available.
 2. **Find available coils.** Eight registers open on available stock with the newest In Date first. Search across registers or filter individual columns. **Full screen table** expands the register and keeps filtering within reach.
-3. **Review stock changes.** Editors can request NILL, and Create and Edit users can request deletion. Master reviews the two queues under **Approvals**. Pending NILL is teal and pending deletion is red. **NILL entries** opens the register’s sold-out history.
+3. **Review stock changes.** Enter the quantity removed when requesting NILL. Master can approve or reject with remarks under **Approvals**. **NILL entries** opens the sold-out history. Deleting an entry requires the shared deletion password. Master can restore deleted entries.
+4. **Set up your workspace.** On a trusted device, select **Remember me** to keep the browser signed in for 30 days. Master can change and reset the display order from **Column order** in each register.
 4. **Export or review.** Choose columns for a filtered or complete Excel export. The audit history records changes by access role.
 
 | New entry | Sold-out history |

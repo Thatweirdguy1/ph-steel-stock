@@ -1,6 +1,20 @@
 const workspace = document.querySelector("#register-workspace");
 const fullscreenButton = document.querySelector("#table-fullscreen");
 
+const columnPositions = Array.from(document.querySelectorAll("[data-column-select]"));
+for (const position of columnPositions) {
+    position.addEventListener("change", () => {
+        const other = columnPositions.find(field => field !== position && field.value === position.value);
+        const previous = position.dataset.previous;
+        if (other) {
+            other.value = previous;
+            other.dataset.previous = previous;
+        }
+        position.dataset.previous = position.value;
+    });
+    position.dataset.previous = position.value;
+}
+
 function updateFullscreen() {
     const expanded = document.fullscreenElement === workspace ||
         workspace.classList.contains("register-expanded");

@@ -1,0 +1,41 @@
+{% macro column_order_form(register, columns, labels) -%}
+{% set slug = register|lower|urlencode|replace('%', '-')|replace('+', '-')|replace('/', '-') %}
+{% set action = url_for('change_column_order', register=register) %}
+<details class="panel column-order-panel" data-column-order data-register="{{ register }}">
+  <summary>Column order</summary>
+  <div class="stack">
+    {% if columns %}
+    <p class="muted" id="column-order-help-{{ slug }}">Choose the column for each position from first to last, then save. Each column must appear once.</p>
+    <form method="post" action="{{ action }}" class="stack" aria-describedby="column-order-help-{{ slug }}" data-column-order-form>
+      <input type="hidden" name="csrf" value="{{ g.session.csrf }}">
+      <fieldset class="stack">
+        <legend>Display order for {{ register }}</legend>
+        <ol class="field-grid" data-column-order-list>
+          {% for key, name in columns %}
+          {% set slot = loop.index %}
+          <li data-column-order-item>
+            <label for="column-order-{{ slug }}-{{ slot }}">Position {{ slot }}
+              <select id="column-order-{{ slug }}-{{ slot }}" name="column" data-column-select>
+                {% for opt_key, opt_name in columns %}
+                <option value="{{ opt_key }}"{% if opt_key == key %} selected{% endif %}>{{ labels.get(opt_key, opt_name) }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          </li>
+          {% endfor %}
+        </ol>
+      </fieldset>
+      <div class="tools">
+        <button type="submit">Save column order</button>
+      </div>
+    </form>
+    <form method="post" action="{{ action }}" class="tools" data-column-order-reset>
+      <input type="hidden" name="csrf" value="{{ g.session.csrf }}">
+      <button type="submit" class="secondary">Reset to default order</button>
+    </form>
+    {% else %}
+    <p class="muted">No columns are available to order.</p>
+    {% endif %}
+  </div>
+</details>
+{%- endmacro %}
